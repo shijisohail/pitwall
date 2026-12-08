@@ -42,6 +42,10 @@ struct SettingsView: View {
                 Toggle("Play a sound when a session finishes", isOn: $settings.soundOnFinish)
                 Toggle("Notify me when a session needs me or finishes while I'm elsewhere", isOn: $settings.notifyWhenAway)
                 Toggle("Let Coucou answer permission requests too (when it is running)", isOn: $settings.coucouLink)
+                Toggle("Suggest my next prompt after each reply (Tab accepts)", isOn: $settings.promptSuggestions)
+                    .help("Each suggestion is a small background request that counts toward your plan usage. Applies to sessions started afterwards.")
+                Toggle("Keep restore points so code can be restored to before a prompt", isOn: $settings.fileCheckpoints)
+                    .help("Claude Code checkpoints files before Claude edits them. Hover a prompt and choose Restore to undo what came after it.")
             }
             Section("Agents") {
                 Toggle("Agent view", isOn: $settings.showAgents)

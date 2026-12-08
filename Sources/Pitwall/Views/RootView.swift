@@ -33,7 +33,7 @@ struct RootView: View {
             if url.scheme == FileLinks.scheme { MainActor.assumeIsolated { store.openFile(url.path) }; return .handled }
             return LinkPolicy.allows(url) ? .systemAction : .discarded
         })
-        .task { await store.checkCLI() }
+        .task { await store.checkCLI(); store.startRoutines() }
         .task {
             await store.scan()
             // Pick up sessions started or changed in a terminal.
@@ -49,14 +49,17 @@ struct RootView: View {
 struct SessionScreen: View {
     @Bindable var conversation: Conversation
     @AppStorage("inspectorOpen") private var inspectorOpen = true
+    @Bindable private var settings = AppSettings.shared
 
     var body: some View {
         GeometryReader { g in
             HStack(spacing: 0) {
-                SessionList()
-                divider
+                if settings.sessionListOpen {
+                    SessionList().transition(.move(edge: .leading).combined(with: .opacity))
+                    divider
+                }
                 ChatView(conversation: conversation, inspectorOpen: $inspectorOpen)
-                if inspectorOpen && g.size.width > 1150 {
+                if inspectorOpen && g.size.width > (settings.sessionListOpen ? 1150 : 914) {
                     divider
                     InspectorView(conversation: conversation).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -79,9 +82,10 @@ struct Rail: View {
             item("square.grid.2x2", "Pit Wall (⌘1)", active: store.showBoard) { store.showBoard = true }
             item("bubble.left.and.bubble.right", "Sessions (⌘2)", active: !store.showBoard) { showSessions() }
             item("magnifyingglass", "Search all sessions (⌘K)", active: false) { store.sheet = .switcher }
+            item("calendar.badge.clock", "Routines: scheduled and saved tasks (⇧⌘R)", active: false) { store.sheet = .routines }
             Spacer()
             item("folder.badge.plus", "Open or close projects (⌘O chooses a folder)", active: false) { store.sheet = .projects }
-            item("command", "Commands & skills", active: false) { store.sheet = .commands }
+            item("command", "Command palette (⇧⌘P)", active: false) { store.sheet = .palette }
         }
         .padding(.vertical, 14).frame(width: railWidth)
         .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.07)).frame(width: 1) }

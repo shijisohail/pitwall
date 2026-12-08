@@ -25,6 +25,10 @@ All UI state types are `@MainActor` and `@Observable`. Child-process output is p
 | `Agents.swift` | Tracks subagents from the `task_*` events (Agent view), stops one or all (`stop_task`), explains the concurrent-subagent limit error. |
 | `Workflows.swift` | Tracks dynamic workflows (`task_type: "local_workflow"`): phases, agents, progress snapshots, stop. |
 | `Worktrees.swift` | Git worktree sessions: `--worktree` launch flag, adopting the worktree folder the CLI reports, safe removal (`git worktree remove`), name rules. |
+| `Transcript.swift` | Transcript view modes (Normal, Thinking, Verbose): which blocks show, and runs of quiet tool calls folded into one row with a summary. |
+| `Rewind.swift` | Restore files to before a prompt (`rewind_files`, checkpoints) and branch the conversation from just before it (`--resume-session-at` + `--fork-session`); adopts prompt uuids from `--replay-user-messages`. |
+| `Routines.swift` | Scheduled and saved tasks: the model, the schedule maths, the 30-second clock, persistence in Application Support. `Store.runRoutine` starts each run as a new background session. |
+| `ReviewComments.swift` | Notes on lines of Claude's changes, sent together as one message. |
 | `ParallelLimits.swift` | The documented limits on parallel work (20 subagents, depth 3, 16 workflow agents), read from Claude settings, and the warning thresholds. |
 | `Models.swift` | Value types: blocks, messages, permission modes, catalog, approvals, memory limits. |
 | `AppSettings.swift` | User preferences (Settings window): `claude` path, default mode, animation, quit confirmation. |

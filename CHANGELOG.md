@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Routines.** Tasks Claude runs on its own, like Cowork's scheduled tasks: a prompt, a project, and a schedule (every few minutes or hours, hourly, daily, weekdays, weekly, or only when you press Run), with the model, permission mode and an optional worktree per run. Each run is a new session on Pit Wall, marked **Routine**, and you're notified when it needs you or finishes. Pit Wall shows the next one due. Open them from the rail, the command palette or <kbd>⇧⌘R</kbd>; start from a template (morning briefing, nightly tests, dependency check, review my work) or **Save as Routine…** from a session. Routines run while Pitwall is open; one missed while it was closed runs at the next launch if it is less than a day old. A run never starts while the previous one is still working, and full access is never used.
+- **Restore code to before a prompt, and edit a prompt in a new branch** (Claude Code's `/rewind`). Hover a prompt you sent: **Edit & resend** opens a new session that continues from just before it, with the prompt in the box to change; **Restore code** lists the files Claude changed since then (with +/− lines) and puts them back after you confirm. The right-click menu also has both at once. The original session is never changed. Needs restore points: **Settings ▸ New sessions ▸ Keep restore points** (on by default) and sessions started from now on, or edits made in the terminal.
+- **Suggested next prompt.** After each reply, Claude Code's guess at what you'll ask next appears in the empty prompt box; <kbd>Tab</kbd> or <kbd>→</kbd> takes it, typing ignores it. Each suggestion is a small background request that counts toward plan usage; turn it off in **Settings ▸ New sessions**.
+- **Transcript views: Normal, Thinking, Verbose** (<kbd>⌃O</kbd> cycles, or the session's **…** menu). Normal folds runs of reads, searches, commands, fetches, agents and connector calls into one line ("Read 3 files, ran 2 commands"), click to open, while edits, to-dos, plans and questions stay in view; thinking shows in Thinking and Verbose. Verbose is the old view.
+- **Comment on Claude's changes.** In **Inspector ▸ Changes**, hover a changed line and click the bubble (or the file's comment button), write a note, and add more; **Send to Claude** (<kbd>⌘Return</kbd>) sends them all as one message, or queues it while Claude works.
+- **Command palette** (<kbd>⇧⌘P</kbd>): every action, view option, session, permission mode, model and slash command, searchable and runnable from the keyboard. **Keyboard shortcuts** list (<kbd>⌘/</kbd>).
+- **Archive sessions** (right-click, or the session's **…** menu): out of the session list and Pit Wall, never deleted. Search still finds them; **Show archived** in the list's filter menu brings them back.
+- **Hide the session list** (<kbd>⌃⌘S</kbd>, or the button at the left of the session header) to give the chat the room; the inspector then fits in a narrower window.
+- A **Dictate** button in the prompt box (macOS Dictation).
+
+### Changed
+- The rail's last button opens the command palette (all commands and skills are in it, and still in **All Commands & Skills…**).
+- Sessions started now launch with `--replay-user-messages` (so each prompt knows its place in the session) and, when on, `--prompt-suggestions` and file checkpoints. Newer flags are passed only when `claude --help` lists them, so an older Claude Code still starts.
+
+### Fixed
+- A session that just changed showed "in 0 sec" in the session list; it now says "now".
+
 ## [1.6.0] - 2026-11-19
 
 ### Added

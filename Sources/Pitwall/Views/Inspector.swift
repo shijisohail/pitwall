@@ -9,6 +9,9 @@ struct InspectorView: View {
     @State private var changes: [FileChange] = []
     @State private var collapsed: Set<String> = []
     @State private var reverted: Set<String> = []
+    /// A review note being written, on the line it is about.
+    @State private var draft: ReviewComment?
+    @FocusState private var draftFocused: Bool
 
     /// Changes only when a tool finishes or a message is added, not on every streamed token.
     private var token: Int {
@@ -65,6 +68,7 @@ struct InspectorView: View {
         if changes.isEmpty {
             empty("No file changes yet", "Edits Claude makes in this session appear here as a live diff.")
         } else {
+            commentsBar
             HStack {
                 Text("\(changes.count) file\(changes.count == 1 ? "" : "s") changed").fontWeight(.semibold)
                 Spacer()
@@ -91,21 +95,97 @@ struct InspectorView: View {
                         Text("+\(f.added)").foregroundStyle(.green); Text("−\(f.removed)").foregroundStyle(.red)
                     }.font(.system(size: 12, design: .monospaced)).contentShape(Rectangle())
                 }.buttonStyle(.plain)
+                Button { startDraft(f.path, line: "", removed: false) } label: { Image(systemName: "text.bubble") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Comment on this file (or hover a line to comment on it)")
                 Button { Store.shared.openFile(f.path) } label: { Image(systemName: "arrow.up.right.square") }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Open file")
                 Button { revert(f) } label: { Image(systemName: "arrow.uturn.backward") }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Revert with git checkout").disabled(isReverted)
             }.padding(.horizontal, 12).padding(.vertical, 9)
+            if let d = draft, d.path == f.path { draftEditor(d) }
+            ForEach(conversation.reviewComments.filter { $0.path == f.path }) { savedComment($0) }
             if open && !isReverted {
                 VStack(spacing: 0) {
                     ForEach(Array(f.hunks.enumerated()), id: \.offset) { i, h in
                         if i > 0 { Divider().opacity(0.3) }
-                        DiffView(old: h.old, new: h.new)
+                        DiffView(old: h.old, new: h.new) { line, removed in startDraft(f.path, line: line, removed: removed) }
                     }
                 }.background(.black.opacity(0.28))
             }
         }
         .glassCard(14).clipShape(RoundedRectangle(cornerRadius: 14)).opacity(isReverted ? 0.5 : 1)
+    }
+
+    // MARK: Review comments
+
+    @ViewBuilder private var commentsBar: some View {
+        let n = conversation.reviewComments.count
+        if n > 0 {
+            HStack(spacing: 10) {
+                Image(systemName: "text.bubble.fill").foregroundStyle(HTB.green)
+                Text("\(n) comment\(n == 1 ? "" : "s")").font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Spacer()
+                Button("Discard") { conversation.reviewComments = [] }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                Button(conversation.isRunning ? "Queue for Claude" : "Send to Claude") { sendComments() }
+                    .buttonStyle(HTBPrimary()).controlSize(.small).lineLimit(1).fixedSize().keyboardShortcut(.return, modifiers: .command)
+                    .help("Send every comment as one message (⌘Return). Claude makes the changes and you get a new diff.")
+            }
+            .padding(10).glassCard(12, tint: HTB.green.opacity(0.07))
+        }
+    }
+
+    private func startDraft(_ path: String, line: String, removed: Bool) {
+        draft = ReviewComment(path: path, line: line, removed: removed, text: "")
+        collapsed.remove(path)
+        DispatchQueue.main.async { draftFocused = true }
+    }
+
+    private func draftEditor(_ d: ReviewComment) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !d.line.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text((d.removed ? "− " : "+ ") + d.line.trimmingCharacters(in: .whitespaces))
+                    .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)
+            }
+            TextField("Comment for Claude…", text: Binding(get: { draft?.text ?? "" }, set: { draft?.text = $0 }), axis: .vertical)
+                .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(1...5).focused($draftFocused)
+                .onSubmit(addDraft)
+                .onKeyPress(.escape) { draft = nil; return .handled }
+            HStack {
+                Text("Return adds it · esc cancels").font(.caption2).foregroundStyle(.tertiary)
+                Spacer()
+                Button("Cancel") { draft = nil }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                Button("Add Comment", action: addDraft).buttonStyle(HTBSecondary()).controlSize(.small)
+                    .disabled((draft?.text ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(10).background(HTB.green.opacity(0.06)).overlay(alignment: .top) { Divider().opacity(0.3) }
+    }
+
+    private func savedComment(_ c: ReviewComment) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "text.bubble").font(.caption).foregroundStyle(HTB.green).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                if !c.line.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text(c.line.trimmingCharacters(in: .whitespaces)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1)
+                }
+                Text(c.text).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Button { conversation.reviewComments.removeAll { $0.id == c.id } } label: { Image(systemName: "xmark").font(.caption2) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove comment")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7).background(.white.opacity(0.03))
+    }
+
+    private func addDraft() {
+        guard let d = draft, !d.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        conversation.reviewComments.append(d); draft = nil
+    }
+
+    private func sendComments() {
+        let msg = ReviewComment.message(conversation.reviewComments, cwd: conversation.cwd)
+        let ok = conversation.isRunning ? conversation.enqueue(msg) : conversation.send(msg)
+        if ok { conversation.reviewComments = [] }
     }
 
     private func revert(_ f: FileChange) {

@@ -82,6 +82,7 @@ struct SessionList: View {
                 Menu {
                     @Bindable var s = store
                     Toggle("Show script / SDK sessions (\(store.hiddenAutomationCount))", isOn: $s.showAutomation)
+                    Toggle("Show archived (\(store.archivedCount))", isOn: $s.showArchived)
                     Button("Search All Sessions…") { store.sheet = .switcher }
                     Button("Refresh") { Task { await store.scan() } }
                 } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
@@ -136,7 +137,8 @@ private struct SessionRow: View {
             HStack(spacing: 10) {
                 PulseDot(color: dot, pulsing: live)
                 Text(c.title).lineLimit(1).font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(store.isArchived(c) ? 0.45 : 0.8))
+                if store.isArchived(c) { Image(systemName: "archivebox").font(.system(size: 10)).foregroundStyle(.tertiary) }
                 Spacer(minLength: 4)
                 Text(relativeTime(c.updatedAt)).font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
@@ -147,6 +149,8 @@ private struct SessionRow: View {
         .accessibilityLabel("\(c.title), \(!c.approvals.isEmpty ? "needs your input" : c.isRunning ? "working" : c.externallyActive ? "active in a terminal" : "idle")")
         .contextMenu {
             Button(store.isPinned(c) ? "Unpin" : "Pin to Top", systemImage: store.isPinned(c) ? "pin.slash" : "pin") { store.togglePin(c) }
+            Button(store.isArchived(c) ? "Unarchive" : "Archive", systemImage: store.isArchived(c) ? "tray.and.arrow.up" : "archivebox") { store.toggleArchive(c) }
+                .disabled(!store.isArchived(c) && (c.isRunning || !c.approvals.isEmpty))
             Button("Rename…") { c.promptRename() }
             Button("Fork") { Store.shared.fork(c) }.disabled(c.sessionID == nil)
             Button("Open in Terminal") { c.openInTerminal() }

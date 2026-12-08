@@ -17,6 +17,15 @@ struct Composer: View {
     private var images: [NSImage] { conversation.draftImages }
     private var catalog: Catalog { store.catalog(conversation.cwd) }
     private var history: [String] { store.promptHistory(for: conversation.cwd) }
+    /// Claude Code's suggested next prompt, shown while the box is empty and nothing is attached. Tab or → takes it.
+    private var suggestion: String? {
+        guard text.isEmpty, images.isEmpty, !conversation.isRunning, let s = conversation.suggestion else { return nil }
+        return s
+    }
+    private var placeholder: String {
+        if let suggestion { return suggestion }
+        return conversation.isRunning ? "queue a message… it sends when Claude finishes" : "ask claude…   / commands · @ files · ! shell"
+    }
     private var canSend: Bool { !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) && conversation.loadState != .loading }
 
     // MARK: Menus
@@ -76,8 +85,9 @@ struct Composer: View {
             HStack(alignment: .top, spacing: 10) {
             Text("❯").font(.system(size: 15, weight: .bold, design: .monospaced)).foregroundStyle(HTB.green).padding(.top, 1)
             ScrollView {
-            TextField(conversation.isRunning ? "queue a message… it sends when Claude finishes" : "ask claude…   / commands · @ files · ! shell", text: $text, axis: .vertical)
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(suggestion == nil ? Color.secondary.opacity(0.7) : HTB.green.opacity(0.45)), axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 15)).lineLimit(1...)
+                .accessibilityLabel(suggestion.map { "Prompt. Suggestion: \($0). Press Tab to use it." } ?? "Prompt")
                 .background(alignment: .topLeading) { highlightBackdrop }
                 .focused($focused).onSubmit(send)
                 .onKeyPress(.return, phases: .down) { p in
@@ -88,8 +98,10 @@ struct Composer: View {
                 .onKeyPress(.tab, phases: .down) { p in
                     if p.modifiers.contains(.shift) { cyclePermission(); return .handled }
                     if menuCount > 0 { acceptMenu(); return .handled }
+                    if acceptSuggestion() { return .handled }
                     return .ignored
                 }
+                .onKeyPress(.rightArrow) { acceptSuggestion() ? .handled : .ignored }
                 .onKeyPress(.upArrow) {
                     if menuCount > 0 { menuIndex = (menuIndex - 1 + menuCount) % menuCount; return .handled }
                     if text.isEmpty, let last = conversation.queue.last { conversation.editQueued(last.id); return .handled }   // ↑ edits the newest queued message
@@ -111,10 +123,19 @@ struct Composer: View {
             HStack(spacing: 8) {
                 Button(action: attach) { Image(systemName: "paperclip").frame(width: 28, height: 28) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Attach images (or drop them anywhere on the chat)").accessibilityLabel("Attach images")
+                Button(action: dictate) { Image(systemName: "mic").frame(width: 28, height: 28) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Dictate (macOS Dictation). Speak, then press Return to send.")
+                    .accessibilityLabel("Dictate")
                 modelMenu
                 effortMenu
                 permissionMenu
                 Spacer()
+                if suggestion != nil {
+                    Button { _ = acceptSuggestion() } label: {
+                        HStack(spacing: 4) { Text("⇥").font(.system(size: 11, weight: .bold, design: .monospaced)); Text("use suggestion") }
+                            .font(.caption).foregroundStyle(.tertiary)
+                    }.buttonStyle(.plain).help("Put the suggested prompt in the box to edit or send (Tab or →)")
+                }
                 if conversation.isRunning { Text("esc to stop").font(.caption).foregroundStyle(.tertiary) }
                 if conversation.isRunning {
                     Button(action: conversation.stop) { Image(systemName: "stop.fill").font(.system(size: 13, weight: .bold)).frame(width: 30, height: 30) }
@@ -154,6 +175,7 @@ struct Composer: View {
         .onChange(of: store.composerInsert) { if let s = store.composerInsert { text = s; store.composerInsert = nil; focused = true } }
         .onPasteCommand(of: [.image, .png, .tiff]) { _ in pasteImages() }
         .onChange(of: conversation.draftAppend) { flushDraftAppend() }
+        .onAppear { flushDraftAppend() }       // a new branch arrives with its prompt already waiting
     }
 
     // MARK: Pieces
@@ -322,6 +344,19 @@ struct Composer: View {
         guard next < h.count else { return .handled }
         histIndex = next; text = h[next]
         return .handled
+    }
+
+    /// Tab / → in an empty box: take Claude Code's suggested prompt into the box (not sent: Return sends it).
+    private func acceptSuggestion() -> Bool {
+        guard let s = suggestion else { return false }
+        text = s; histIndex = nil
+        return true
+    }
+
+    /// macOS Dictation into the prompt box (the system's own, so its language and privacy settings apply).
+    private func dictate() {
+        focused = true
+        DispatchQueue.main.async { NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil) }
     }
 
     private func attach() {

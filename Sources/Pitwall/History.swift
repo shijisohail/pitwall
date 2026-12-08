@@ -71,7 +71,7 @@ final class TranscriptParser {
                 }
             }
             if !blocks.isEmpty {
-                messages.append(ChatMessage(role: .user, blocks: blocks, date: Self.date(o["timestamp"])))
+                messages.append(ChatMessage(role: .user, blocks: blocks, date: Self.date(o["timestamp"]), uuid: o["uuid"] as? String))
             }
         case "assistant":
             guard o["isSidechain"] as? Bool != true, let msg = o["message"] as? [String: Any],
@@ -259,5 +259,16 @@ enum History {
         guard end > offset else { return (Data(), end) }
         try? h.seek(toOffset: offset)
         return ((try? h.readToEnd()) ?? Data(), end)
+    }
+
+    /// The `parentUuid` of the transcript entry with this `uuid`: the point to resume at so the conversation continues
+    /// from just before that message. `.some(nil)` means the entry has no parent (the first message); nil, not found.
+    static func parentUUID(of uuid: String, path: String) -> String?? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let needle = "\"\(uuid)\"".data(using: .utf8) else { return nil }
+        for line in data.split(separator: 0x0A) where line.count < 6_000_000 && line.range(of: needle) != nil {
+            guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any], o["uuid"] as? String == uuid else { continue }
+            return .some(o["parentUuid"] as? String)
+        }
+        return nil
     }
 }

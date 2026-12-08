@@ -39,6 +39,12 @@ final class Conversation: Identifiable {
     var draftImages: [NSImage] = []
     /// Text waiting to be appended to the composer's prompt (dropped `@path` mentions, restored queued messages).
     var draftAppend: [String] = []
+    /// Notes on lines of Claude's changes, waiting to be sent together (Inspector ▸ Changes).
+    var reviewComments: [ReviewComment] = []
+    /// Set when a routine started this session (see Routines.swift); shown as a badge.
+    var routineID: String?
+    /// Claude Code's guess at your next prompt (`--prompt-suggestions`), shown as ghost text in an empty prompt box.
+    var suggestion: String?
     /// Messages typed while Claude is working. They go out one at a time, each when the previous turn finishes.
     var queue: [QueuedMessage] = []
     /// Set by "send now": the interrupt that follows must not hand the queue back to the composer.
@@ -78,6 +84,8 @@ final class Conversation: Identifiable {
     @ObservationIgnored var tailOffset: UInt64 = 0
     @ObservationIgnored var tailTimer: Timer?
     @ObservationIgnored var forkFrom: String?
+    /// With `forkFrom`: branch from this chain entry instead of the end (`--resume-session-at`). See Rewind.swift.
+    @ObservationIgnored var resumeAt: String?
     @ObservationIgnored var needsRestart = false
     @ObservationIgnored var stopRequested = false
     @ObservationIgnored var turnHadAssistant = false
@@ -192,7 +200,7 @@ final class Conversation: Identifiable {
             title = String(text.prefix(48))
             autoNamePending = !text.hasPrefix("/")
         }
-        lastPrompt = text; updatedAt = Date()
+        lastPrompt = text; updatedAt = Date(); suggestion = nil
         turnHadAssistant = false; stopRequested = false
 
         do {
@@ -296,7 +304,7 @@ final class Conversation: Identifiable {
             throw NSError(domain: "Pitwall", code: 2, userInfo: [NSLocalizedDescriptionKey: "The folder \(o.cwd) no longer exists."])
         }
         try r.start(o)
-        runner = r; forkFrom = nil
+        runner = r; forkFrom = nil; resumeAt = nil
         stopTail()
         let dir = cwd
         r.request("initialize") { [weak self] body in
@@ -313,6 +321,12 @@ final class Conversation: Identifiable {
         o.model = model == "default" ? nil : model
         o.permission = permission; o.effort = effort
         o.resume = forkFrom ?? sessionID; o.fork = forkFrom != nil; o.addDirs = additionalDirs
+        if forkFrom != nil { o.resumeAt = resumeAt }
+        // Checkpoints make "Restore code to here" possible (rewind_files); the CLI keeps them as the terminal does.
+        if AppSettings.shared.fileCheckpoints { o.environment["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"] = "1" }
+        // The echo of each prompt carries its chain uuid, which rewinding and branching need.
+        if ClaudeRunner.supports("--replay-user-messages") { o.extraArgs.append("--replay-user-messages") }
+        if AppSettings.shared.promptSuggestions, ClaudeRunner.supports("--prompt-suggestions") { o.extraArgs.append("--prompt-suggestions") }
         if permission == .bypassPermissions { o.extraArgs = ["--allow-dangerously-skip-permissions"] }
         if AppSettings.shared.claudeInChrome { o.extraArgs.append("--chrome") }
         o.extraArgs += worktreeArguments
@@ -446,7 +460,11 @@ final class Conversation: Identifiable {
         case "assistant":
             if !isSub, let m = e["message"] as? [String: Any] { handleAssistant(m) }
         case "user":
+            if e["isReplay"] as? Bool == true { adoptReplayUUID(e); return }
             if let m = e["message"] as? [String: Any] { handleToolResults(m) }
+        case "prompt_suggestion":
+            let s = (e["suggestion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !s.isEmpty, !isRunning, queue.isEmpty { suggestion = String(s.prefix(500)) }
         case "control_request": handleControlRequest(e)
         case "control_cancel_request":
             if let id = e["request_id"] as? String { approvals.removeAll { $0.id == id } }
@@ -516,7 +534,7 @@ final class Conversation: Identifiable {
         case "message_start":
             let m = ev["message"] as? [String: Any]
             if !isRunning, runner != nil { beginAutonomousTurn() }
-            turnHadAssistant = true; retryNote = nil
+            turnHadAssistant = true; retryNote = nil; suggestion = nil
             messages.append(ChatMessage(role: .assistant, apiID: m?["id"] as? String))
             blockMap = [:]
             if let u = m?["usage"] as? [String: Any] {

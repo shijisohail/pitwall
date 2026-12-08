@@ -28,6 +28,8 @@ struct PitwallApp: App {
                     store.showBoard = false
                 }.keyboardShortcut("2")
                 Button("Search All Sessions…") { store.sheet = .switcher }.keyboardShortcut("k")
+                Button("Command Palette…") { store.sheet = .palette }.keyboardShortcut("p", modifiers: [.command, .shift])
+                Button("Routines…") { store.sheet = .routines }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Open in Terminal") { store.current?.openInTerminal() }.keyboardShortcut("t", modifiers: [.command, .shift])
                 Button("Stop Response") { store.current?.stop() }.keyboardShortcut(".")
                 Button("Run in Background") { store.current?.backgroundForeground() }.keyboardShortcut("b")
@@ -43,6 +45,13 @@ struct PitwallApp: App {
                 Button("Close Window") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w", modifiers: [.command, .shift])
             }
             CommandGroup(after: .toolbar) {
+                Button("Cycle Transcript View (Normal, Thinking, Verbose)") {
+                    AppSettings.shared.transcriptMode = AppSettings.shared.transcriptMode.next
+                }.keyboardShortcut("o", modifiers: .control)
+                Button(AppSettings.shared.sessionListOpen ? "Hide Session List" : "Show Session List") {
+                    withAnimation(.snappy(duration: 0.25)) { AppSettings.shared.sessionListOpen.toggle() }
+                }.keyboardShortcut("s", modifiers: [.control, .command])
+                Divider()
                 if AppSettings.shared.notchFullScreen {
                     Button(NotchFullScreen.shared.isFullScreen ? "Exit Full Screen" : "Enter Full Screen") { NotchFullScreen.shared.toggle() }
                         .keyboardShortcut("f", modifiers: [.control, .command])
@@ -55,6 +64,7 @@ struct PitwallApp: App {
                 Button("Previous Tab (Control-Shift-Tab)") { store.cycleTab(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
             }
             CommandGroup(replacing: .help) {
+                Button("Keyboard Shortcuts") { store.sheet = .shortcuts }.keyboardShortcut("/")
                 Button("Copy Diagnostics") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(AppInfo.diagnostics(store: store), forType: .string)

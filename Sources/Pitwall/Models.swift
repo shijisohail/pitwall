@@ -39,6 +39,9 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var blocks: [Block] = []
     var apiID: String? = nil
     var date = Date()
+    /// The CLI's chain uuid for a user message (transcript `uuid`, or the `--replay-user-messages` echo). Needed to
+    /// rewind files (`rewind_files`) or branch the conversation (`--resume-session-at`) at this message.
+    var uuid: String? = nil
 }
 
 /// Claude Code's permission modes. `flag` is the CLI spelling, `control` what set_permission_mode expects.
@@ -150,3 +153,5 @@ struct Approval: Identifiable {
     var reason: String?
     var suggestions: [[String: Any]]
 }
+
+extension PermissionMode: Codable {}
