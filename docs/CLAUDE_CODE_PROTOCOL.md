@@ -56,6 +56,13 @@ Terminal-UI-only commands (`/resume`, `/permissions`, `/memory`, `/status`, `/ad
 - `result.modelUsage.<model>.contextWindow` gives the context size.
 - Slash-command-only turns produce a `result` with text but no `assistant` event.
 
+## Rewind, branching and prompt suggestions (verified with a live probe, CLI 2.1.325, 2026-12-08)
+
+- **Prompt suggestions:** `--prompt-suggestions` makes the CLI emit `{"type":"prompt_suggestion","suggestion":"…","uuid","session_id"}` about a second after a turn's `result`. Not every turn gets one. The generating request counts toward usage.
+- **Prompt uuids:** `--replay-user-messages` echoes each user message back as `{"type":"user","isReplay":true,"uuid":…}`. That `uuid` is the transcript's chain uuid for the prompt (`uuid`/`parentUuid` in the `.jsonl`).
+- **Restoring files (`rewind_files`):** needs `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1` in the CLI's environment **and** session persistence (with `--no-session-persistence` it answers "No file checkpoint found for this message"). Control request `{"subtype":"rewind_files","user_message_id":"<prompt uuid>","dry_run":true}` returns `{"canRewind":true,"filesChanged":[paths],"insertions":n,"deletions":n}` (or `canRewind:false` with `error`); without `dry_run` it restores the files and returns `{"canRewind":true,"skippedLinks":0}`. It does not touch the conversation. Edits made while checkpointing was off have no checkpoint.
+- **Branching the conversation:** `--resume <id> --resume-session-at <chain uuid> --fork-session` starts a new session id containing only the chain up to and including that entry. To redo a prompt, resume at the prompt's `parentUuid`. Probe: after "remember APPLE" then "remember BANANA", a branch at the second prompt's parent recalled only APPLE.
+
 ## Multitasking: side questions, background tasks, Monitor, `!` shell
 
 Verified live against **Claude Code 2.1.316**, 2026-11-02, by driving a real `claude -p --input-format stream-json` session (a scripted client that sent control requests while a turn was running).

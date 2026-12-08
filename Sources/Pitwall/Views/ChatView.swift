@@ -47,10 +47,22 @@ struct ChatView: View {
                             EmptyState(conversation: conversation)
                         }
                         let shown = conversation.messages.filter { !$0.blocks.isEmpty }
-                        ForEach(Array(shown.enumerated()), id: \.element.id) { i, m in
-                            MessageView(message: m, live: conversation.isRunning && i == shown.count - 1, cwd: conversation.cwd)
+                        let running = conversation.isRunning
+                        let lastID = shown.last?.id
+                        let lastBlocks = Set(shown.last?.blocks.map(\.id) ?? [])
+                        ForEach(Transcript.items(shown, mode: settings.transcriptMode)) { item in
+                            switch item {
+                            case .message(let m):
+                                MessageView(message: m, live: running && m.id == lastID, cwd: conversation.cwd, conversation: conversation)
+                            case .tools(_, let blocks):
+                                let live = running && blocks.contains { lastBlocks.contains($0.id) }
+                                if blocks.count == 1 { ToolCard(block: blocks[0], live: live) } else { ToolGroupRow(blocks: blocks, live: live) }
+                            }
                         }
-                        if conversation.isRunning, conversation.approvals.isEmpty, conversation.messages.last?.role != .assistant { Shimmer() }
+                        if running, conversation.approvals.isEmpty {
+                            if conversation.messages.last?.role != .assistant { Shimmer() }
+                            else if !settings.transcriptMode.showsThinking, conversation.messages.last?.blocks.last?.kind == .thinking { ThinkingPulse() }
+                        }
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
@@ -122,6 +134,9 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
+            Button { withAnimation(.snappy(duration: 0.25)) { settings.sessionListOpen.toggle() } } label: { Image(systemName: "sidebar.left") }
+                .buttonStyle(HTBSecondary(circle: true)).help(settings.sessionListOpen ? "Hide session list (⌃⌘S)" : "Show session list (⌃⌘S)")
+                .accessibilityLabel("Toggle session list")
             VStack(alignment: .leading, spacing: 3) {
                 Text(conversation.title).font(.system(size: 16, weight: .semibold, design: .monospaced)).lineLimit(1)
                 Text(meta).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -165,6 +180,8 @@ struct ChatView: View {
                 Button("Show Context Usage") { conversation.send("/context") }.disabled(conversation.isRunning)
                 Button("Show Plan Usage") { conversation.send("/usage") }.disabled(conversation.isRunning)
                 Button("Fork Session") { store.fork(conversation) }
+                Button(store.isArchived(conversation) ? "Unarchive" : "Archive") { store.toggleArchive(conversation) }
+                    .disabled(!store.isArchived(conversation) && conversation.isRunning)
                 Button("Rename…") { conversation.promptRename() }
                 Button("Export as Markdown…") { conversation.exportMarkdown(to: "") }
             }
@@ -189,7 +206,11 @@ struct ChatView: View {
                 }
             }
             Section("View") {
+                Picker("Transcript", selection: $settings.transcriptMode) {
+                    ForEach(TranscriptMode.allCases) { Label("\($0.label) — \($0.blurb)", systemImage: $0.icon).tag($0) }
+                }
                 Toggle("Agent View", isOn: $settings.showAgents)
+                Toggle("Session List", isOn: $settings.sessionListOpen)
             }
             Section {
                 Button("Copy Session ID") {

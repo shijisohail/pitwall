@@ -58,6 +58,19 @@ final class AppSettings {
     /// each other's files. Needs a git repository; other folders start normally. Off by default: it changes where edits land.
     var worktreePerSession: Bool { didSet { defaults.set(worktreePerSession, forKey: "worktreePerSession") } }
 
+    /// Claude Code suggests your likely next prompt after each reply; Tab or → accepts it. Each suggestion is a small
+    /// background request that counts toward plan usage, so it can be turned off. Applies to sessions started afterwards.
+    var promptSuggestions: Bool { didSet { defaults.set(promptSuggestions, forKey: "promptSuggestions") } }
+
+    /// Let the CLI checkpoint files before Claude edits them, so "Restore code to here" can undo a turn's edits.
+    var fileCheckpoints: Bool { didSet { defaults.set(fileCheckpoints, forKey: "fileCheckpoints") } }
+
+    /// How much of each turn the transcript shows (⌃O cycles).
+    var transcriptMode: TranscriptMode { didSet { defaults.set(transcriptMode.rawValue, forKey: "transcriptMode") } }
+
+    /// The session list beside the chat (⌃⌘S). Hidden, the chat gets the room.
+    var sessionListOpen: Bool { didSet { defaults.set(sessionListOpen, forKey: "sessionListOpen") } }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let stored = PermissionMode(rawValue: defaults.string(forKey: "defaultPermission") ?? "") ?? .acceptEdits
@@ -74,6 +87,10 @@ final class AppSettings {
         showAgents = defaults.object(forKey: "showAgents") as? Bool ?? false
         claudeInChrome = defaults.object(forKey: "claudeInChrome") as? Bool ?? false
         worktreePerSession = defaults.object(forKey: "worktreePerSession") as? Bool ?? false
+        promptSuggestions = defaults.object(forKey: "promptSuggestions") as? Bool ?? true
+        fileCheckpoints = defaults.object(forKey: "fileCheckpoints") as? Bool ?? true
+        transcriptMode = TranscriptMode(rawValue: defaults.string(forKey: "transcriptMode") ?? "") ?? .normal
+        sessionListOpen = defaults.object(forKey: "sessionListOpen") as? Bool ?? true
         if !claudePath.isEmpty { ClaudeRunner.pathOverride = claudePath }
     }
 }

@@ -20,7 +20,7 @@ struct RecentProject: Identifiable {
 }
 
 enum SheetKind: Identifiable, Hashable {
-    case switcher, commands, mcp, memory, diff, status, projects, config(String), viewer(String)
+    case switcher, commands, mcp, memory, diff, status, projects, config(String), viewer(String), routines, palette, shortcuts
     var id: String {
         switch self {
         case .config(let t): "config-\(t)"
@@ -70,6 +70,13 @@ final class Store {
         didSet { persistPins() }
     }
 
+    /// Archived chats (conversation or session ids): out of the lists and Pit Wall, never deleted. Their history stays on
+    /// disk, search still reaches them, and "Show archived" lists them again.
+    var archived: [String] = [] {
+        didSet { defaults.set(archived.map { id in conversations.first { $0.id == id }?.sessionID ?? id }, forKey: "archived") }
+    }
+    var showArchived = false
+
     private var prompts: [History.PromptEntry] = []
     private var owned: Set<String> = []
     private var loadingCatalogs: Set<String> = []
@@ -82,6 +89,7 @@ final class Store {
         workspace = defaults.stringArray(forKey: "workspace") ?? []
         tabs = defaults.stringArray(forKey: "tabs") ?? []
         pinned = defaults.stringArray(forKey: "pinned") ?? []
+        archived = defaults.stringArray(forKey: "archived") ?? []
         owned = Set(defaults.stringArray(forKey: "pitwallOwned") ?? [])
         // Switching the Agent view on rebuilds each session's finished agents from its transcript; off clears them, so a
         // session never shows agents that were left "working" while tracking was paused.
@@ -114,6 +122,20 @@ final class Store {
         if isPinned(c) { pinned.removeAll { $0 == c.id || $0 == c.sessionID } } else { pinned.append(c.sessionID ?? c.id) }
     }
 
+    func isArchived(_ c: Conversation) -> Bool { archived.contains(c.id) || (c.sessionID.map { archived.contains($0) } ?? false) }
+
+    /// Archive (or bring back) a chat. Archiving closes its tab and unpins it; a working session can't be archived.
+    func toggleArchive(_ c: Conversation) {
+        if isArchived(c) { archived.removeAll { $0 == c.id || $0 == c.sessionID }; return }
+        guard !c.isRunning, c.approvals.isEmpty else { return }
+        archived.append(c.sessionID ?? c.id)
+        pinned.removeAll { $0 == c.id || $0 == c.sessionID }
+        if tabs.contains(c.id) { closeTab(c.id) }
+        if selection == c.id { selection = filtered.first?.id }
+    }
+
+    var archivedCount: Int { conversations.filter { owner($0) != nil && isArchived($0) }.count }
+
     /// Pinned sessions that pass the current filter, in pin order.
     var pinnedConversations: [Conversation] {
         let shown = filtered
@@ -132,9 +154,10 @@ final class Store {
     func owner(_ c: Conversation) -> String? { owner(ofPath: c.cwd) }
 
     /// "Claude Code history only": hide sessions started by scripts/SDK runs, except ones Pitwall started itself.
-    private func isVisible(_ c: Conversation, scoped: Bool) -> Bool {
+    private func isVisible(_ c: Conversation, scoped: Bool, archived: Bool = false) -> Bool {
         if scoped, owner(c) == nil { return false }
         if c.id == selection { return true }
+        if !showArchived, !archived, isArchived(c) { return false }     // a search still finds archived chats
         if c.historyPath == nil { return !c.messages.isEmpty }
         if c.entrypoint == "sdk-cli", !showAutomation, !isOwned(c) { return false }
         return true
@@ -148,7 +171,7 @@ final class Store {
 
     var filtered: [Conversation] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let visible = conversations.filter { isVisible($0, scoped: true) }
+        let visible = conversations.filter { isVisible($0, scoped: true, archived: !q.isEmpty) }
         guard !q.isEmpty else { return visible.sorted { $0.updatedAt > $1.updatedAt } }
         return visible.filter { $0.title.lowercased().contains(q) || $0.cwd.lowercased().contains(q) || $0.searchText.contains(q) }
             .sorted { $0.updatedAt > $1.updatedAt }
@@ -157,7 +180,7 @@ final class Store {
     /// Search for the ⌘K switcher; `all` reaches past the opened projects.
     func search(_ query: String, all: Bool = false) -> [Conversation] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let visible = conversations.filter { isVisible($0, scoped: !all) }.sorted { $0.updatedAt > $1.updatedAt }
+        let visible = conversations.filter { isVisible($0, scoped: !all, archived: !q.isEmpty) }.sorted { $0.updatedAt > $1.updatedAt }
         guard !q.isEmpty else { return visible }
         return visible.filter { $0.title.lowercased().contains(q) || $0.cwd.lowercased().contains(q) || $0.searchText.contains(q) }
     }
@@ -220,6 +243,10 @@ final class Store {
         let (out, code) = await Shell.run("\(TerminalApp.quote(path)) --version", cwd: NSHomeDirectory(), timeout: 20)
         let first = out.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
         cliStatus = (code == 0 && !first.isEmpty) ? .ok(version: first) : .missing
+        if code == 0 {
+            let (help, _) = await Shell.run("\(TerminalApp.quote(path)) --help", cwd: NSHomeDirectory(), timeout: 20)
+            ClaudeRunner.supportedFlags = ClaudeRunner.parseFlags(help)
+        }
         Log.app.info("claude cli check: \(code == 0 ? "ok" : "failed")")
     }
 
@@ -375,9 +402,62 @@ final class Store {
     @discardableResult
     func fork(_ c: Conversation) -> Conversation? {
         guard let sid = c.sessionID else { c.note("Send a message first; there's nothing to fork yet."); return nil }
+        return fork(c, from: sid, at: nil, keeping: nil)
+    }
+
+    /// A copy of `c` that resumes `sid` as a new session; with `at`, only up to that chain entry, showing the first
+    /// `keeping` messages (a branch from an earlier point, see Rewind.swift).
+    @discardableResult
+    func fork(_ c: Conversation, from sid: String, at: String?, keeping: Int?) -> Conversation {
         let n = Conversation(cwd: c.cwd)
-        n.store = self; n.messages = c.messages; n.title = c.title + " (fork)"; n.branch = c.branch
-        n.forkFrom = sid; n.model = c.model; n.permission = c.permission; n.effort = c.effort
+        n.store = self; n.messages = keeping.map { Array(c.messages.prefix($0)) } ?? c.messages
+        n.title = c.title + (at == nil ? " (fork)" : " (branch)"); n.branch = c.branch
+        n.forkFrom = sid; n.resumeAt = at; n.model = c.model; n.permission = c.permission; n.effort = c.effort
+        conversations.append(n); open(n)
+        return n
+    }
+
+    // MARK: Routines
+
+    /// Hook the routines up to this store and start their clock. Called once the CLI check has run.
+    func startRoutines() {
+        let r = Routines.shared
+        r.launcher = { [weak self] routine in self?.runRoutine(routine) }
+        r.isWorking = { [weak self] id in
+            guard let c = self?.conversations.first(where: { $0.id == id || $0.sessionID == id }) else { return false }
+            return c.isRunning || !c.approvals.isEmpty
+        }
+        r.start()
+    }
+
+    /// One run of a routine: a new session in its folder, in the background (no tab is opened, nothing takes focus).
+    /// It shows on Pit Wall, and notifies when it needs you or finishes. Returns the conversation id.
+    func runRoutine(_ r: Routine) -> String? {
+        guard r.isValid, cliStatus != .missing, FileManager.default.fileExists(atPath: r.folder) else { return nil }
+        if owner(ofPath: r.folder) == nil { workspace.append(r.folder) }
+        let c = Conversation(cwd: r.folder)
+        c.store = self
+        c.title = r.displayName
+        c.model = r.model
+        c.permission = r.permission == .bypassPermissions ? .acceptEdits : r.permission    // never unattended full access
+        c.routineID = r.id
+        conversations.append(c)
+        let prompt = r.prompt
+        Task { [weak c] in
+            guard let c else { return }
+            if r.worktree, await Worktrees.isGitRepo(r.folder) {
+                c.worktreeName = Worktrees.sanitize("routine-\(r.displayName.prefix(24))-\(Int(Date().timeIntervalSince1970) % 100_000)")
+            }
+            c.send(prompt)
+        }
+        return c.id
+    }
+
+    /// A fresh session in the same folder with the same model, effort and mode.
+    @discardableResult
+    func newSession(like c: Conversation) -> Conversation {
+        let n = Conversation(cwd: c.cwd)
+        n.store = self; n.model = c.model; n.permission = c.permission; n.effort = c.effort
         conversations.append(n); open(n)
         return n
     }

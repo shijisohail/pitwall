@@ -55,6 +55,12 @@ struct BoardView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("PIT_WALL").font(.system(size: 22, weight: .bold, design: .monospaced)).foregroundStyle(HTB.green).tracking(1)
                 Text(summary).font(.callout).foregroundStyle(.secondary)
+                if let r = Routines.shared.nextUp, let at = r.nextRun {
+                    Button { store.sheet = .routines } label: {
+                        Label("Next routine: \(r.displayName) · \(at.formatted(.relative(presentation: .named)))", systemImage: "calendar.badge.clock")
+                            .font(.caption).foregroundStyle(HTB.cyan)
+                    }.buttonStyle(.plain).help("Routines run on their own while Pitwall is open (⇧⌘R)")
+                }
             }
             Spacer()
             Button { store.sheet = .switcher } label: {
@@ -168,6 +174,10 @@ struct SessionCard: View {
             HStack {
                 Text((c.cwd as NSString).lastPathComponent).font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .padding(.horizontal, 9).padding(.vertical, 3).background(.white.opacity(0.09), in: Capsule())
+                if c.routineID != nil {
+                    Label("Routine", systemImage: "calendar.badge.clock").font(.system(size: 11)).foregroundStyle(HTB.cyan)
+                        .help("Started by a routine")
+                }
                 Spacer()
                 meta
             }

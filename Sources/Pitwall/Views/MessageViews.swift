@@ -5,6 +5,9 @@ struct MessageView: View {
     let message: ChatMessage
     let live: Bool
     let cwd: String
+    /// The session this message belongs to, for the prompt's rewind actions. Nil where they make no sense (previews).
+    var conversation: Conversation? = nil
+    @State private var hovering = false
 
     var body: some View {
         switch message.role {
@@ -29,6 +32,15 @@ struct MessageView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 80)
+                .overlay(alignment: .bottomTrailing) {
+                    if let conversation {
+                        UserMessageActions(message: message, conversation: conversation, visible: hovering)
+                            .alignmentGuide(.bottom) { $0[.top] - 2 }
+                    }
+                }
+                .padding(.bottom, conversation == nil ? 0 : 14)
+                .onHover { hovering = $0 }
+                .contextMenu { if let conversation { UserMessageMenu(message: message, conversation: conversation) } }
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 10) {

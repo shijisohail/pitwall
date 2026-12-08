@@ -104,6 +104,8 @@ Model, effort and permission mode change mid-session. Fork a session, rename it,
 
 **Parallel work:** start a session in its own **git worktree** so it can't collide with another session in the same project, watch **dynamic workflows** (phases and agents) in their own panel, and stop any subagent from the Agent view. **While Claude works**, ask a quick side question with `/btw` (answered on the side, without interrupting it), watch and stop its background commands in the **Tasks** bar (<kbd>⌘B</kbd> moves a running command to the background), and run `!` shell commands with live output and a Stop button. **Built-in viewer:** click any file name in a reply to read it in Pitwall: Markdown rendered, code with line numbers, JSON pretty-printed, images, PDFs, and Office files, audio and video through Quick Look. <kbd>⇧⌘O</kbd> views any file.
 
+**New in 2.0:** **Routines** run a prompt on a schedule (or on demand) as a fresh session, like Cowork's scheduled tasks; **rewind** a session by restoring the code to before any prompt or editing that prompt into a new branch; a **suggested next prompt** you take with <kbd>Tab</kbd>; **Normal / Thinking / Verbose** transcript views (<kbd>⌃O</kbd>) that fold tool noise into one line; **comments on diff lines** sent to Claude in one go; a **command palette** (<kbd>⇧⌘P</kbd>); and **archived** sessions.
+
 Plus: a 5-hour and 7-day **usage meter**, ⌘K **search across every session and prompt**, **Settings** (⌘,), a quit-confirmation if sessions are still working, folders opened from the Dock, VoiceOver labels and Reduce Motion support.
 
 ### The board, at a glance

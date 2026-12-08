@@ -103,6 +103,7 @@ struct CappedScroll<Content: View>: View {
 }
 
 func relativeTime(_ d: Date) -> String {
+    if abs(d.timeIntervalSinceNow) < 60 { return "now" }       // not "in 0 sec" for something that just changed
     let f = RelativeDateTimeFormatter()
     f.unitsStyle = .abbreviated
     return f.localizedString(for: d, relativeTo: Date())

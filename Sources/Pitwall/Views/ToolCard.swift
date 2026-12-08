@@ -143,7 +143,10 @@ struct OutputBox: View {
 
 struct DiffView: View {
     let old: String, new: String
-    private static let cap = 14
+    /// When set, hovering a line offers a comment button; it gets the line's text and whether it was removed.
+    var comment: ((String, Bool) -> Void)? = nil
+    var cap = 14
+    @State private var hovered: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -155,17 +158,23 @@ struct DiffView: View {
     @ViewBuilder private func rows(_ s: String, _ sign: String, _ color: Color) -> some View {
         if !s.isEmpty {
             let lines = s.components(separatedBy: "\n")
-            ForEach(Array(lines.prefix(Self.cap).enumerated()), id: \.offset) { _, l in
+            ForEach(Array(lines.prefix(cap).enumerated()), id: \.offset) { i, l in
+                let key = sign + String(i)
                 HStack(alignment: .top, spacing: 8) {
                     Text(sign).foregroundStyle(color)
                     Text(l.isEmpty ? " " : l).foregroundStyle(color.opacity(0.95))
                     Spacer(minLength: 0)
+                    if let comment, hovered == key {
+                        Button { comment(l, sign == "−") } label: { Image(systemName: "plus.bubble.fill").foregroundStyle(HTB.green) }
+                            .buttonStyle(.plain).help("Comment on this line").accessibilityLabel("Comment on this line")
+                    }
                 }
                 .font(.system(size: 12.5, design: .monospaced))
-                .padding(.horizontal, 14).background(color.opacity(0.13))
+                .padding(.horizontal, 14).background(color.opacity(hovered == key && comment != nil ? 0.22 : 0.13))
+                .onHover { if comment != nil { hovered = $0 ? key : (hovered == key ? nil : hovered) } }
             }
-            if lines.count > Self.cap {
-                Text("… \(lines.count - Self.cap) more lines").font(.caption).foregroundStyle(.tertiary)
+            if lines.count > cap {
+                Text("… \(lines.count - cap) more lines").font(.caption).foregroundStyle(.tertiary)
                     .padding(.horizontal, 14).padding(.vertical, 2)
             }
         }

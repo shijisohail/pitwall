@@ -9,6 +9,10 @@ final class ClaudeRunner {
         var effort: String? = nil
         var resume: String? = nil
         var fork = false
+        /// Resume only up to this chain entry (`--resume-session-at`): branches the conversation from an earlier point.
+        var resumeAt: String? = nil
+        /// Added to the child's environment (e.g. file checkpointing, so `rewind_files` works).
+        var environment: [String: String] = [:]
         var addDirs: [String] = []
         var extraArgs: [String] = []
     }
@@ -27,6 +31,19 @@ final class ClaudeRunner {
     /// User-chosen path from Settings (validated when used). Tests also point this at a fake CLI.
     nonisolated(unsafe) static var pathOverride: String?
     nonisolated(unsafe) static var discoveryEnabled = true
+
+    /// Long options the installed CLI lists in `claude --help`, read once at launch (see `Store.checkCLI`). Newer flags are
+    /// only passed when listed, so an older CLI still starts instead of failing on an unknown option. nil = not read yet.
+    nonisolated(unsafe) static var supportedFlags: Set<String>?
+
+    static func supports(_ flag: String) -> Bool { supportedFlags?.contains(flag) ?? false }
+
+    /// The `--long-option` names in `claude --help` output.
+    static func parseFlags(_ help: String) -> Set<String> {
+        let re = try! NSRegularExpression(pattern: #"(?<![\w-])--[a-z][a-z0-9-]+"#)
+        let ns = help as NSString
+        return Set(re.matches(in: help, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) })
+    }
 
     static var claudePath: String? {
         for candidate in [pathOverride, ProcessInfo.processInfo.environment["PITWALL_CLAUDE_PATH"]] {
@@ -60,7 +77,11 @@ final class ClaudeRunner {
                     "--permission-mode", o.permission.flag]
         if let m = o.model { args += ["--model", m] }
         if let e = o.effort { args += ["--effort", e] }
-        if let r = o.resume { args += ["--resume", r]; if o.fork { args.append("--fork-session") } }
+        if let r = o.resume {
+            args += ["--resume", r]
+            if let at = o.resumeAt { args += ["--resume-session-at", at] }
+            if o.fork { args.append("--fork-session") }
+        }
         for d in o.addDirs { args += ["--add-dir", d] }
         args += o.extraArgs
 
@@ -69,6 +90,7 @@ final class ClaudeRunner {
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         p.arguments = ["-l", "-c", "exec \"$0\" \"$@\"", path] + args
         p.currentDirectoryURL = URL(fileURLWithPath: o.cwd)
+        if !o.environment.isEmpty { p.environment = ProcessInfo.processInfo.environment.merging(o.environment) { $1 } }
 
         let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
         p.standardInput = inPipe; p.standardOutput = outPipe; p.standardError = errPipe
