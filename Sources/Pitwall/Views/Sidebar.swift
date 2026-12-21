@@ -5,10 +5,18 @@ import AppKit
 struct SessionList: View {
     @Environment(Store.self) private var store
     @State private var expanded: Set<String> = []
+    /// Project groups folded shut, as in the VS Code Agents window.
+    @State private var folded: Set<String> = []
+    @State private var hovered: String?
 
     var body: some View {
         @Bindable var store = store
         VStack(spacing: 0) {
+            VStack(spacing: 2) {
+                action("square.and.pencil", "New Session") { store.newConversation() }
+                action("calendar.badge.clock", "Automations") { store.sheet = .routines }
+            }
+            .padding(.horizontal, 8).padding(.top, 44)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 12))
                 TextField("Search chats", text: $store.query).textFieldStyle(.plain).font(.system(size: 13))
@@ -17,7 +25,7 @@ struct SessionList: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 8).panel(RoundedRectangle(cornerRadius: 8))
-            .padding(.horizontal, 12).padding(.top, 44).padding(.bottom, 8)
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -49,27 +57,54 @@ struct SessionList: View {
     private func project(_ p: Project) -> some View {
         let all = store.conversations(in: p)
         let showAll = expanded.contains(p.id) || !store.query.isEmpty
+        let isFolded = folded.contains(p.id) && store.query.isEmpty
+        let hot = hovered == p.id
         return VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(p.name).font(.system(size: 11, weight: .bold, design: .monospaced)).textCase(.uppercase).tracking(0.6).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-                Button { store.newConversation(cwd: p.path) } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("New session in \(p.name)")
-                Menu {
-                    Button("New Session") { store.newConversation(cwd: p.path) }
-                    Button("New Session in Worktree…") { store.newWorktreeConversation(cwd: p.path) }
-                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
-                    Divider()
-                    Button("Close Project") { store.closeFolder(p.path) }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold)) }
-                    .menuStyle(.button).buttonStyle(.plain).foregroundStyle(.secondary).fixedSize()
-            }.padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 3)
-            ForEach(showAll ? all : Array(all.prefix(5))) { SessionRow(c: $0) }
-            if !showAll && all.count > 5 {
-                Button("Show all \(all.count)") { expanded.insert(p.id) }.buttonStyle(.plain).font(.caption)
-                    .foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 4)
+            HStack(spacing: 6) {
+                Button { withAnimation(.easeOut(duration: 0.15)) { if isFolded { folded.remove(p.id) } else { folded.insert(p.id) } } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(isFolded ? 0 : 90))
+                        Image(systemName: "folder").font(.system(size: 11))
+                        Text(p.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Spacer(minLength: 4)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(.secondary)
+                if hot {
+                    Button { store.newConversation(cwd: p.path) } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("New session in \(p.name)")
+                    Menu {
+                        Button("New Session") { store.newConversation(cwd: p.path) }
+                        Button("New Session in Worktree…") { store.newWorktreeConversation(cwd: p.path) }
+                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
+                        Divider()
+                        Button("Close Project") { store.closeFolder(p.path) }
+                    } label: { Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold)) }
+                        .menuStyle(.button).buttonStyle(.plain).foregroundStyle(.secondary).fixedSize()
+                } else if isFolded {
+                    Text("\(all.count)").font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 3)
+            .onHover { hovered = $0 ? p.id : (hovered == p.id ? nil : hovered) }
+            if !isFolded {
+                ForEach(showAll ? all : Array(all.prefix(5))) { SessionRow(c: $0) }
+                if !showAll && all.count > 5 {
+                    Button("Show all \(all.count)") { expanded.insert(p.id) }.buttonStyle(.plain).font(.caption)
+                        .foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 4)
+                }
             }
         }
+    }
+
+    private func action(_ icon: String, _ title: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 13)).frame(width: 18)
+                Text(title).font(.system(size: 13))
+                Spacer()
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(.primary.opacity(0.85))
     }
 
     private var footer: some View {
