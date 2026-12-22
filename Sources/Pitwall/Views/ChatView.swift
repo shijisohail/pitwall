@@ -4,6 +4,8 @@ import AppKit
 struct ChatView: View {
     @Bindable var conversation: Conversation
     @Binding var inspectorOpen: Bool
+    /// Shown beside the main chat ("Open to the Side"): no sidebar or inspector toggles, and a close button.
+    var isSide = false
     @Environment(Store.self) private var store
     @Bindable private var settings = AppSettings.shared
     @State private var chatHeight: CGFloat = 800
@@ -66,6 +68,7 @@ struct ChatView: View {
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.78), value: conversation.messages.count)
                     .padding(.horizontal, 26).padding(.top, 8).padding(.bottom, 24)
                 }
                 .defaultScrollAnchor(.bottom)
@@ -112,7 +115,7 @@ struct ChatView: View {
                     TasksBar(conversation: conversation)
                     RunningBar(conversation: conversation)
                     ApprovalStack(conversation: conversation)
-                    Composer(conversation: conversation)
+                    Composer(conversation: conversation).modifier(ComposerLift())
                 }
                 .frame(maxWidth: 760).padding(.horizontal, 26).padding(.bottom, 16).padding(.top, 24).frame(maxWidth: .infinity)
                 // Dark and frosted, so the transcript scrolling underneath blurs behind the bars and the prompt box instead of cluttering them.
@@ -134,12 +137,14 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Button { withAnimation(.snappy(duration: 0.25)) { settings.sessionListOpen.toggle() } } label: { Image(systemName: "sidebar.left") }
-                .buttonStyle(HTBSecondary(circle: true)).help(settings.sessionListOpen ? "Hide session list (⌃⌘S)" : "Show session list (⌃⌘S)")
-                .accessibilityLabel("Toggle session list")
+            if !isSide {
+                Button { withAnimation(.snappy(duration: 0.25)) { settings.sessionListOpen.toggle() } } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(HTBSecondary(circle: true)).help(settings.sessionListOpen ? "Hide session list (⌃⌘S)" : "Show session list (⌃⌘S)")
+                    .accessibilityLabel("Toggle session list")
+            }
             VStack(alignment: .leading, spacing: 3) {
-                Text(conversation.title).font(.system(size: 16, weight: .semibold, design: .monospaced)).lineLimit(1)
-                Text(meta).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(conversation.title).font(.system(size: settings.flatStyle ? 14 : 16, weight: .semibold, design: settings.flatStyle ? .default : .monospaced)).lineLimit(1)
+                Text(meta).font(.system(size: 11.5, design: settings.flatStyle ? .default : .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
             if let w = conversation.worktreeLabel { worktreePill(w) }
@@ -147,8 +152,13 @@ struct ChatView: View {
             Button { conversation.openInTerminal() } label: { Image(systemName: "terminal") }
                 .buttonStyle(HTBSecondary(circle: true)).help("Continue this session in Terminal (⇧⌘T)").accessibilityLabel("Open in Terminal")
                 .disabled(conversation.isRunning)
-            Button { withAnimation(.snappy(duration: 0.25)) { inspectorOpen.toggle() } } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(HTBSecondary(circle: true)).help(inspectorOpen ? "Hide inspector" : "Show inspector").accessibilityLabel("Toggle inspector")
+            if isSide {
+                Button { withAnimation(.snappy(duration: 0.25)) { SidePane.shared.close() } } label: { Image(systemName: "xmark") }
+                    .buttonStyle(HTBSecondary(circle: true)).help("Close this side pane").accessibilityLabel("Close side pane")
+            } else {
+                Button { withAnimation(.snappy(duration: 0.25)) { inspectorOpen.toggle() } } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(HTBSecondary(circle: true)).help(inspectorOpen ? "Hide inspector" : "Show inspector").accessibilityLabel("Toggle inspector")
+            }
             actions
         }
         .padding(.horizontal, 26).padding(.top, 14).padding(.bottom, 10)

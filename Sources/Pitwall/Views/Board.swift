@@ -3,16 +3,23 @@ import SwiftUI
 struct BoardView: View {
     @Environment(Store.self) private var store
 
+    private var triage: Triage { .shared }
+    /// Questions and approvals to answer, plus finished results nobody has looked at (the VS Code Inbox).
     private var needs: [Conversation] {
-        store.conversations.filter { !$0.approvals.isEmpty && inScope($0) }.sorted { $0.updatedAt > $1.updatedAt }
+        store.conversations.filter { triage.needsAttention($0) && inScope($0) }.sorted { $0.updatedAt > $1.updatedAt }
     }
     private var working: [Conversation] {
-        store.conversations.filter { $0.approvals.isEmpty && ($0.isRunning || $0.externallyActive) && inScope($0) }.sorted { $0.updatedAt > $1.updatedAt }
+        store.conversations.filter { !triage.needsAttention($0) && !triage.isHeld($0) && ($0.isRunning || $0.externallyActive) && inScope($0) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+    /// Held or snoozed: still running if they were, but out of your way until you bring them back.
+    private var held: [Conversation] {
+        store.conversations.filter { triage.isHeld($0) && inScope($0) }.sorted { $0.updatedAt > $1.updatedAt }
     }
     private var recent: [Conversation] {
         let day = Date().addingTimeInterval(-86_400)
         let idle = store.filtered.filter { inScope($0) }.filter {
-            $0.approvals.isEmpty && !$0.isRunning && !$0.externallyActive && ($0.historyPath != nil || !$0.messages.isEmpty)
+            !triage.needsAttention($0) && !triage.isHeld($0) && !$0.isRunning && !$0.externallyActive && ($0.historyPath != nil || !$0.messages.isEmpty)
         }
         let today = idle.filter { $0.updatedAt > day }
         return Array((today.isEmpty ? idle : today).prefix(14))
@@ -26,8 +33,8 @@ struct BoardView: View {
     private var summary: String {
         let active = needs.count + working.count
         let projects = Set((needs + working).map(\.cwd)).count
-        if active == 0 { return "Nothing running. Start something or pick up where you left off." }
-        return "\(active) active across \(projects) project\(projects == 1 ? "" : "s")" + (needs.isEmpty ? "" : " · \(needs.count) need you")
+        if active == 0 { return held.isEmpty ? "Nothing running. Start something or pick up where you left off." : "\(held.count) on hold. Nothing else needs you." }
+        return "\(active) active across \(projects) project\(projects == 1 ? "" : "s")" + (needs.isEmpty ? "" : " · \(needs.count) need you") + (held.isEmpty ? "" : " · \(held.count) on hold")
     }
 
     var body: some View {
@@ -35,13 +42,14 @@ struct BoardView: View {
             header
             TodayStrip(sessions: store.conversations.filter { inScope($0) })
             projectChips
-            if needs.isEmpty && working.isEmpty {
+            if needs.isEmpty && working.isEmpty && held.isEmpty {
                 HomeView(recent: recent)
             } else {
                 HStack(alignment: .top, spacing: 16) {
                     column("Working", HTB.green, working, pulse: true, empty: "Nothing is running right now.")
-                    column("Needs you", HTB.amber, needs, pulse: false, empty: "No approvals or questions waiting.")
+                    column("Needs you", HTB.amber, needs, pulse: false, empty: "No approvals, questions or results waiting.")
                     column(recentTitle, .gray, recent, pulse: false, empty: "No sessions yet. Open a project to begin.")
+                    if !held.isEmpty { column("On hold", HTB.cyan, held, pulse: false, empty: "") }
                 }
             }
         }
@@ -73,6 +81,8 @@ struct BoardView: View {
                 .padding(.horizontal, 14).padding(.vertical, 9).frame(width: 300)
             }.buttonStyle(.plain).panel(RoundedRectangle(cornerRadius: 8))
             if let u = store.usage { UsageMini(usage: u) }
+            Button { store.sheet = .stats } label: { Image(systemName: "chart.bar.xaxis").padding(.horizontal, 2) }
+                .buttonStyle(HTBSecondary()).controlSize(.large).help("Live stats: context, tool calls, timing")
             Menu {
                 Button("New session in current project") { store.newConversation() }
                 Button("New session in a worktree…") { store.newWorktreeConversation() }
@@ -115,8 +125,9 @@ struct BoardView: View {
                     if items.isEmpty {
                         Text(empty).font(.callout).foregroundStyle(.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
                     }
-                    ForEach(items) { SessionCard(c: $0) }
+                    ForEach(items) { SessionCard(c: $0).transition(.asymmetric(insertion: .scale(scale: 0.94).combined(with: .opacity), removal: .opacity)) }
                 }
+                .animation(.spring(response: 0.45, dampingFraction: 0.82), value: items.map(\.id))
             }.scrollIndicators(.hidden)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -178,7 +189,12 @@ struct SessionCard: View {
                     Label("Routine", systemImage: "calendar.badge.clock").font(.system(size: 11)).foregroundStyle(HTB.cyan)
                         .help("Started by a routine")
                 }
+                if c.approvals.isEmpty, Triage.shared.needsAttention(c) {
+                    Label("Ready to review", systemImage: "checkmark.circle").font(.system(size: 11)).foregroundStyle(HTB.cyan)
+                        .help("This session finished while you were away")
+                }
                 Spacer()
+                if hover || Triage.shared.state(c) != nil { triageButtons.transition(.opacity) }
                 meta
             }
             Text(c.title).font(.system(size: 15.5, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
@@ -195,10 +211,27 @@ struct SessionCard: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: hover)
         .onHover { hover = $0 }
         .contentShape(RoundedRectangle(cornerRadius: 18))
-        .onTapGesture { store.open(c) }
+        .onTapGesture { store.open(c); Triage.shared.markSeen(c) }
+        .contextMenu { TriageMenu(c: c) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(c.title), \((c.cwd as NSString).lastPathComponent), \(!c.approvals.isEmpty ? "needs your input" : c.isRunning ? "working" : "idle")")
         .accessibilityAction(named: "Open") { store.open(c) }
+    }
+
+    /// Hover buttons: acknowledge, hold or snooze, or bring a set-aside session back.
+    @ViewBuilder private var triageButtons: some View {
+        let t = Triage.shared
+        HStack(spacing: 2) {
+            if t.isHeld(c) || t.isAcknowledged(c) {
+                Button { withAnimation(.snappy) { t.returnToInbox(c) } } label: { Image(systemName: "tray.and.arrow.down") }.help("Return to inbox")
+            } else {
+                if t.needsAttention(c) {
+                    Button { withAnimation(.snappy) { t.acknowledge(c) } } label: { Image(systemName: "checkmark") }.help("Acknowledge: I've handled this")
+                }
+                Menu { TriageHoldItems(c: c) } label: { Image(systemName: "pause.circle") }.menuStyle(.button).help("Hold or snooze")
+            }
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary).font(.system(size: 12.5, weight: .semibold)).fixedSize()
     }
 
     private var meta: some View {
@@ -311,5 +344,44 @@ struct LiveGlow: View {
             .onAppear { on = true }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+
+/// Hold, snooze and acknowledge, shared by a card's hover buttons and its right-click menu.
+struct TriageHoldItems: View {
+    let c: Conversation
+
+    var body: some View {
+        let t = Triage.shared
+        Button("Put on Hold", systemImage: "pause.circle") { withAnimation(.snappy) { t.hold(c) } }
+        Divider()
+        Button("Snooze for 1 Hour") { withAnimation(.snappy) { t.snooze(c, until: Date().addingTimeInterval(3600), wakeOnActivity: false) } }
+        Button("Snooze Until Tomorrow, 9 AM") { withAnimation(.snappy) { t.snooze(c, until: Self.tomorrowMorning(), wakeOnActivity: false) } }
+        Button("Snooze Until New Activity") { withAnimation(.snappy) { t.snooze(c, until: Date().addingTimeInterval(7 * 86_400), wakeOnActivity: true) } }
+    }
+
+    static func tomorrowMorning() -> Date {
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date().addingTimeInterval(86_400)
+        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+}
+
+struct TriageMenu: View {
+    let c: Conversation
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let t = Triage.shared
+        Button("Open", systemImage: "arrow.up.right.square") { store.open(c); t.markSeen(c) }
+        Button("Open to the Side", systemImage: "rectangle.split.2x1") { SidePane.shared.open(c); t.markSeen(c) }
+        Divider()
+        if t.isHeld(c) || t.isAcknowledged(c) {
+            Button("Return to Inbox", systemImage: "tray.and.arrow.down") { withAnimation(.snappy) { t.returnToInbox(c) } }
+        } else {
+            if t.needsAttention(c) { Button("Acknowledge", systemImage: "checkmark") { withAnimation(.snappy) { t.acknowledge(c) } } }
+            TriageHoldItems(c: c)
+        }
     }
 }

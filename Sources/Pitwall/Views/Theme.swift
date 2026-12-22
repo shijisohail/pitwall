@@ -1,15 +1,22 @@
 import SwiftUI
 
-/// Hack-The-Box-inspired palette: near-black ground, lime accent, cool secondary. Dark only.
+/// The Hack The Box palette, taken from the "Hack The Box-Lite" VS Code theme (silofy.hackthebox).
 enum HTB {
-    static let green = Color(red: 0.62, green: 0.94, blue: 0.0)      // #9FEF00
-    static let cyan = Color(red: 0.36, green: 0.70, blue: 1.0)       // #5CB2FF
-    static let amber = Color(red: 1.0, green: 0.69, blue: 0.0)       // #FFAF00
-    static let red = Color(red: 1.0, green: 0.30, blue: 0.30)        // #FF4D4D
-    static let bg = Color(red: 0.035, green: 0.047, blue: 0.065)     // #090C11
-    static let panel = Color(red: 0.067, green: 0.086, blue: 0.118)  // #11161E
-    static let raised = Color(red: 0.090, green: 0.114, blue: 0.153) // #171D27
-    static let border = Color(red: 0.16, green: 0.20, blue: 0.27)    // #293345
+    static func hex(_ v: UInt32, _ a: Double = 1) -> Color {
+        Color(.sRGB, red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255, opacity: a)
+    }
+    static let green = hex(0x9FEF00)      // button.background, progressBar, terminal.ansiGreen
+    static let cyan = hex(0x5CECC6)       // theme teal (token colour #5CECC6, ansiCyan #2EE7B6)
+    static let amber = hex(0xFFAF00)      // terminal.ansiYellow
+    static let red = hex(0xFF3E3E)        // badge.background, terminal.ansiRed
+    static let violet = hex(0xCF8DFB)     // token purple
+    static let bg = hex(0x1A2332)         // editor / sideBar / activityBar background
+    static let panel = hex(0x141D2B)      // input, panel and active-tab background (the inset layer)
+    static let deep = hex(0x111927)       // tab strip, dropdowns (the deepest layer)
+    static let raised = hex(0x243044)     // a step above the base, for pressed and hover fills
+    static let border = hex(0x313F55)     // editor.selectionBackground, used as the hairline
+    static let text = hex(0xC5D1EB)       // reading text
+    static let muted = hex(0x6E7B96)      // sideBar.foreground, scrollbar
 }
 
 /// Behind-window blur, so the desktop shows through the window, darkened to the theme. Also makes the window non-opaque.
@@ -38,7 +45,7 @@ struct AuroraBackground: View {
 
     var body: some View {
         ZStack {
-            if reduceTransparency {
+            if AppSettings.shared.flatStyle || reduceTransparency {
                 HTB.bg
             } else {
                 WindowGlass()
@@ -46,12 +53,14 @@ struct AuroraBackground: View {
             }
             // Only the two soft glows move, and slowly, so a few frames a second is plenty.
             // The dot grid sits outside the timeline so it is drawn once, not every frame.
-            if reduceMotion || !AppSettings.shared.animatedBackground {
-                glows(0)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 5)) { glows($0.date.timeIntervalSinceReferenceDate) }
+            if !AppSettings.shared.flatStyle {
+                if reduceMotion || !AppSettings.shared.animatedBackground {
+                    glows(0)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 5)) { glows($0.date.timeIntervalSinceReferenceDate) }
+                }
+                DotGrid().drawingGroup()
             }
-            DotGrid().drawingGroup()
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
@@ -111,7 +120,17 @@ func relativeTime(_ d: Date) -> String {
 
 extension View {
     /// A dark glass panel with a hairline border; `tint` marks it as needing attention.
-    func panel<S: InsettableShape>(_ shape: S, tint: Color? = nil, border: Color? = nil) -> some View {
+    @ViewBuilder func panel<S: InsettableShape>(_ shape: S, tint: Color? = nil, border: Color? = nil) -> some View {
+        if AppSettings.shared.flatStyle {
+            background(shape.fill(HTB.panel.opacity(0.85)))
+                .background(shape.fill(tint ?? .clear))
+                .overlay(shape.strokeBorder(border ?? HTB.border.opacity(0.6), lineWidth: 1))
+        } else {
+            glassPanel(shape, tint: tint, border: border)
+        }
+    }
+
+    private func glassPanel<S: InsettableShape>(_ shape: S, tint: Color?, border: Color?) -> some View {
         background(shape.fill(HTB.panel.opacity(AppSettings.shared.cardFill)))
             .background(shape.fill(tint ?? .clear))
             .glassEffect(.regular.tint(HTB.bg.opacity(0.7)), in: shape)
@@ -141,6 +160,8 @@ struct HTBPrimary: ButtonStyle {
             .padding(.horizontal, circle ? 0 : 14).padding(.vertical, circle ? 0 : 7)
             .background(shape.fill(HTB.green.opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.28)))
             .shadow(color: HTB.green.opacity(enabled ? 0.3 : 0), radius: 8)
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.55), value: configuration.isPressed)
     }
 }
 
@@ -151,6 +172,16 @@ struct HTBSecondary: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape: AnyShape = circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        if AppSettings.shared.flatStyle {
+            // Icon buttons lose their ring; text buttons keep a hairline.
+            configuration.label
+                .font(.system(size: circle ? 13 : 12, weight: .medium))
+                .foregroundStyle((color == .primary && circle ? Color.secondary : color).opacity(enabled ? 1 : 0.4))
+                .padding(.horizontal, circle ? 0 : 12).padding(.vertical, circle ? 0 : 6)
+                .frame(minWidth: circle ? 28 : nil, minHeight: circle ? 28 : nil)
+                .background(shape.fill(configuration.isPressed ? Color.white.opacity(0.12) : (circle ? .clear : Color.white.opacity(0.05))))
+                .overlay { if !circle { shape.stroke(color == .primary ? Color.white.opacity(0.10) : color.opacity(0.5), lineWidth: 1) } }
+        } else {
         configuration.label
             .font(.system(size: 12, weight: .medium, design: .monospaced))
             .foregroundStyle(color.opacity(enabled ? 1 : 0.4))
@@ -159,6 +190,7 @@ struct HTBSecondary: ButtonStyle {
             .background(shape.fill(configuration.isPressed ? HTB.raised : HTB.panel.opacity(AppSettings.shared.cardFill)))
             .glassEffect(.regular.tint(HTB.bg.opacity(0.7)), in: shape)
             .overlay(shape.stroke(color == .primary ? HTB.border : color.opacity(0.55), lineWidth: 1))
+        }
     }
 }
 

@@ -72,6 +72,9 @@ struct SettingsView: View {
                 }
                 Text("How see-through the window, cards and buttons are. Left is a solid dark window; right lets the desktop show through. Ignored when macOS Reduce Transparency is on.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Flat look (no glass, no floating panels)", isOn: $settings.flatStyle)
+                Toggle("Dock badge: sessions that need you", isOn: $settings.dockBadge)
+                Toggle("After answering an approval, go to the next session that needs you", isOn: $settings.autoAdvance)
                 Toggle("Animate the background", isOn: $settings.animatedBackground)
                 Text("Slowly drifting glows. Uses a few percent of a CPU core while the window is open, and is always off when macOS Reduce Motion is on.")
                     .font(.caption).foregroundStyle(.secondary)

@@ -21,9 +21,20 @@ struct FeedLine: Identifiable {
 
 private func lines(_ s: String) -> Int { s.isEmpty ? 0 : s.components(separatedBy: "\n").count }
 
+/// Which edits the Changes tab lists, like the VS Code Agents window's Session / Last Turn filter.
+enum ChangeScope: String, CaseIterable, Identifiable {
+    case session = "Session", lastTurn = "Last Turn"
+    var id: String { rawValue }
+}
+
 extension Conversation {
     /// Files this session actually changed, rebuilt from the applied Edit / MultiEdit / Write tool calls.
-    func fileChanges() -> [FileChange] {
+    /// `.lastTurn` keeps only what happened after your most recent message.
+    func fileChanges(scope: ChangeScope = .session) -> [FileChange] {
+        let msgs: ArraySlice<ChatMessage>
+        if scope == .lastTurn, let i = messages.lastIndex(where: { $0.role == .user && $0.blocks.contains { $0.kind == .text } }) {
+            msgs = messages[(i + 1)...]
+        } else { msgs = messages[...] }
         var map: [String: FileChange] = [:]
         var order: [String] = []
         func add(_ path: String, old: String, new: String, isNew: Bool = false) {
@@ -32,7 +43,7 @@ extension Conversation {
             map[path]!.hunks.append((old, new))
             map[path]!.added += lines(new); map[path]!.removed += lines(old)
         }
-        for m in messages {
+        for m in msgs {
             for b in m.blocks where b.kind == .tool && b.result != nil && !b.isError {
                 let i = b.input
                 switch b.toolName {

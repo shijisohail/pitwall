@@ -178,7 +178,17 @@ private struct SessionRow: View {
                 Text(relativeTime(c.updatedAt)).font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 10).padding(.vertical, 8).contentShape(Rectangle())
-            .background(selected ? Color.white.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 11))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+                if selected {
+                    if AppSettings.shared.flatStyle { shape.fill(.white.opacity(0.12)) }
+                    else {
+                        shape.fill(LinearGradient(colors: [HTB.green.opacity(0.20), .white.opacity(0.05)], startPoint: .leading, endPoint: .trailing))
+                            .overlay(shape.strokeBorder(HTB.green.opacity(0.28)))
+                    }
+                }
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(c.title), \(!c.approvals.isEmpty ? "needs your input" : c.isRunning ? "working" : c.externallyActive ? "active in a terminal" : "idle")")
@@ -186,6 +196,7 @@ private struct SessionRow: View {
             Button(store.isPinned(c) ? "Unpin" : "Pin to Top", systemImage: store.isPinned(c) ? "pin.slash" : "pin") { store.togglePin(c) }
             Button(store.isArchived(c) ? "Unarchive" : "Archive", systemImage: store.isArchived(c) ? "tray.and.arrow.up" : "archivebox") { store.toggleArchive(c) }
                 .disabled(!store.isArchived(c) && (c.isRunning || !c.approvals.isEmpty))
+            Button("Open to the Side", systemImage: "rectangle.split.2x1") { SidePane.shared.open(c) }
             Button("Rename…") { c.promptRename() }
             Button("Fork") { Store.shared.fork(c) }.disabled(c.sessionID == nil)
             Button("Open in Terminal") { c.openInTerminal() }

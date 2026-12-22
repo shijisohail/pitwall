@@ -26,12 +26,20 @@ struct MessageView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                         } else if b.kind == .text, !parts[i].rest.isEmpty {
                             Text(PromptHighlight.sent(parts[i].rest, isKnownCommand: parts[i].rest.hasPrefix("/") ? { isKnownCommand($0, in: Store.shared.catalog(cwd)) } : nil)).textSelection(.enabled).lineSpacing(3)
-                                .padding(.horizontal, 16).padding(.vertical, 11)
-                                .panel(RoundedRectangle(cornerRadius: 10), tint: HTB.green.opacity(0.09), border: HTB.green.opacity(0.4))
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                                .background {
+                                    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    if AppSettings.shared.flatStyle { shape.fill(.white.opacity(0.07)) }
+                                    else {
+                                        shape.fill(LinearGradient(colors: [HTB.green.opacity(0.20), HTB.cyan.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                            .overlay(shape.strokeBorder(.white.opacity(0.14)))
+                                    }
+                                }
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 80)
+                .transition(.asymmetric(insertion: .scale(scale: 0.92, anchor: .bottomTrailing).combined(with: .opacity).combined(with: .offset(y: 10)), removal: .opacity))
                 .overlay(alignment: .bottomTrailing) {
                     if let conversation {
                         UserMessageActions(message: message, conversation: conversation, visible: hovering)
