@@ -12,6 +12,8 @@ struct ChatView: View {
     /// True while the transcript end is in view. Streaming output only follows the end while pinned, so scrolling up to read is never fought.
     @State private var pinned = true
     @State private var lastContentHeight: CGFloat = 0
+    /// Off until the transcript has loaded, so a whole history arriving at once doesn't spring in row by row.
+    @State private var animateRows = false
 
     private var scrollToken: Int {
         let last = conversation.messages.last?.blocks.last
@@ -68,7 +70,7 @@ struct ChatView: View {
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
-                    .animation(.spring(response: 0.45, dampingFraction: 0.78), value: conversation.messages.count)
+                    .animation(animateRows ? .spring(response: 0.45, dampingFraction: 0.78) : nil, value: conversation.messages.count)
                     .padding(.horizontal, 26).padding(.top, 8).padding(.bottom, 24)
                 }
                 .defaultScrollAnchor(.bottom)
@@ -83,7 +85,8 @@ struct ChatView: View {
                     if e.distance > 60 { pinned = false } else if e.distance < 24 { pinned = true }
                 }
                 .onChange(of: scrollToken) { follow(proxy) }
-                .onChange(of: conversation.loadState) { jump(proxy) }
+                .onChange(of: conversation.loadState) { jump(proxy); animateRows = conversation.loadState == .loaded }
+                .onAppear { animateRows = conversation.loadState == .loaded }
                 // Sending a message always returns to the end.
                 .onChange(of: conversation.messages.count) { if conversation.messages.last?.role == .user { jump(proxy) } }
                 // The area under the chat grows when a task or a side answer appears or the Tasks bar opens: keep the end in view.

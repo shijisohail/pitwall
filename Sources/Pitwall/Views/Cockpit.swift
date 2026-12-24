@@ -4,18 +4,14 @@ import AppKit
 // The "Glass Cockpit" look: frosted floating panels, a glow that follows the cursor, scale-and-blur screen changes,
 // and a composer that lifts when you reach for it. Everything here is skipped by the flat look (Settings ▸ Appearance).
 
-/// Scale-and-blur used when the screen or the open session changes.
-struct BlurScale: ViewModifier {
-    var amount: Double      // 0 = settled, 1 = hidden
-    func body(content: Content) -> some View {
-        content.opacity(1 - amount).scaleEffect(1 - 0.025 * amount).blur(radius: 10 * amount)
-    }
-}
-
 extension AnyTransition {
-    /// Glass look: scale and blur. Flat look, or Reduce Motion: a plain fade.
+    /// Screen and session changes. The old screen fades out quickly and the new one rises into place a beat later, so the
+    /// two never show through each other. Flat look, or Reduce Motion: a plain fade.
     @MainActor static var cockpit: AnyTransition {
-        AppSettings.shared.flatStyle ? .opacity : .modifier(active: BlurScale(amount: 1), identity: BlurScale(amount: 0))
+        if AppSettings.shared.flatStyle { return .opacity }
+        return .asymmetric(
+            insertion: AnyTransition.scale(scale: 0.99).combined(with: .opacity).animation(.smooth(duration: 0.34).delay(0.09)),
+            removal: AnyTransition.opacity.animation(.easeOut(duration: 0.08)))
     }
 }
 

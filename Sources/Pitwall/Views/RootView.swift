@@ -3,8 +3,9 @@ import SwiftUI
 struct RootView: View {
     @Environment(Store.self) private var store
     private let notch = NotchLayout.shared
-    /// Changes when the screen or the open session changes, so the cockpit transition can run.
-    private var screenKey: String { store.workspace.isEmpty ? "welcome" : store.showBoard ? "board" : (store.current?.id ?? "board") }
+    /// Changes when the screen changes (welcome, board, sessions), so the cockpit transition can run.
+    /// Not the open session: switching chats swaps only the chat column (see SessionScreen), never the whole screen.
+    private var screenKey: String { store.workspace.isEmpty ? "welcome" : store.showBoard || store.current == nil ? "board" : "session" }
 
     var body: some View {
         @Bindable var store = store
@@ -17,11 +18,11 @@ struct RootView: View {
                 ZStack {
                     if store.workspace.isEmpty { Welcome().transition(.cockpit) }
                     else if store.showBoard { BoardView().transition(.cockpit) }
-                    else if let c = store.current { SessionScreen(conversation: c).id(c.id).transition(.cockpit) }
+                    else if let c = store.current { SessionScreen(conversation: c).transition(.cockpit) }
                     else { BoardView().transition(.cockpit) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(.smooth(duration: 0.42), value: screenKey)
+                .animation(.smooth(duration: 0.4), value: screenKey)
             }
             .ignoresSafeArea(.container, edges: .top)      // tabs sit in the traffic-light row instead of under an empty strip
         }
@@ -88,7 +89,14 @@ struct SessionScreen: View {
                     SessionList().modifier(FloatingPanel()).transition(.move(edge: .leading).combined(with: .opacity))
                     if settings.flatStyle { divider }
                 }
-                ChatView(conversation: conversation, inspectorOpen: $inspectorOpen)
+                // Only the chat (and the inspector below) belong to one session. Keying just them keeps the session list,
+                // its scroll position and folded groups in place, and a short fade is far cheaper than blurring the screen.
+                ZStack {
+                    ChatView(conversation: conversation, inspectorOpen: $inspectorOpen).id(conversation.id)
+                        .transition(.asymmetric(insertion: AnyTransition.opacity.animation(.easeOut(duration: 0.14).delay(0.05)),
+                                                removal: AnyTransition.opacity.animation(.easeOut(duration: 0.05))))
+                }
+                .animation(.easeOut(duration: 0.14), value: conversation.id)
                 if let sideChat {
                     divider
                     ChatView(conversation: sideChat, inspectorOpen: .constant(false), isSide: true).id(sideChat.id)
@@ -96,7 +104,7 @@ struct SessionScreen: View {
                 }
                 if sideChat == nil && inspectorOpen && g.size.width > (settings.sessionListOpen ? 1150 : 914) {
                     if settings.flatStyle { divider }
-                    InspectorView(conversation: conversation).modifier(FloatingPanel()).transition(.move(edge: .trailing).combined(with: .opacity))
+                    InspectorView(conversation: conversation).id(conversation.id).modifier(FloatingPanel()).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
         }
