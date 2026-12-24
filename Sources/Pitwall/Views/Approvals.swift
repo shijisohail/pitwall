@@ -61,7 +61,10 @@ struct ToolApprovalCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: tool.toolIcon.name).foregroundStyle(tool.toolIcon.color)
-                Text("Claude wants to use **\(a.tool)**")
+                if a.tool == Crew.spawnTool {
+                    let n = (a.input["workers"] as? [Any])?.count ?? 0
+                    Text(a.input["race"] as? Bool == true ? "The lead wants **\(n)** workers to race on one job" : "The lead wants to start **\(n)** worker\(n == 1 ? "" : "s")")
+                } else { Text("Claude wants to use **\(a.tool)**") }
                 Spacer()
                 if let r = a.reason { Text(r).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
@@ -111,6 +114,7 @@ struct ApprovalPreview: View {
                     .font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).padding([.horizontal, .top], 12)
                 DiffView(old: "", new: i["content"] as? String ?? "")
             }
+        case Crew.spawnTool: WorkerPlan(workers: i["workers"] as? [[String: Any]] ?? [])
         case "MultiEdit":
             VStack(spacing: 0) {
                 ForEach(Array((i["edits"] as? [[String: Any]] ?? []).enumerated()), id: \.offset) { _, e in

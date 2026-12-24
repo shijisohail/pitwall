@@ -25,6 +25,10 @@ All UI state types are `@MainActor` and `@Observable`. Child-process output is p
 | `Agents.swift` | Tracks subagents from the `task_*` events (Agent view), stops one or all (`stop_task`), explains the concurrent-subagent limit error. |
 | `Workflows.swift` | Tracks dynamic workflows (`task_type: "local_workflow"`): phases, agents, progress snapshots, stop. |
 | `Worktrees.swift` | Git worktree sessions: `--worktree` launch flag, adopting the worktree folder the CLI reports, safe removal (`git worktree remove`), name rules. |
+| `Crew.swift` | Orchestration: a lead session runs worker sessions through tools Pitwall serves it (`spawn_workers`, `list_workers`, `read_worker`, `send_to_worker`, `stop_worker`); reports wake the lead; limits and the approval gate. |
+| `CrewFlow.swift` | Between a worker's turns: Pitwall's own check command and the send-back loop, workers that wait for others (`after`), races. |
+| `CrewRadar.swift` | Conflicts between running workers: records each folder as a commit object through a temporary index (nothing in the folder changes) and tries pairs with `git merge-tree`. |
+| `CrewMerge.swift` | Brings a worker's branch into the lead's checkout, on the user's click only: commits leftovers, tests the merge in memory, then merges. Also builds the worktree for a worker that continues others' work (that one is made by Pitwall, so `.worktreeinclude` is not applied to it). |
 | `Transcript.swift` | Transcript view modes (Normal, Thinking, Verbose): which blocks show, and runs of quiet tool calls folded into one row with a summary. |
 | `Rewind.swift` | Restore files to before a prompt (`rewind_files`, checkpoints) and branch the conversation from just before it (`--resume-session-at` + `--fork-session`); adopts prompt uuids from `--replay-user-messages`. |
 | `Routines.swift` | Scheduled and saved tasks: the model, the schedule maths, the 30-second clock, persistence in Application Support. `Store.runRoutine` starts each run as a new background session. |
@@ -45,6 +49,8 @@ All UI state types are `@MainActor` and `@Observable`. Child-process output is p
 - **Pay only for what is on screen.** While Mission Control is showing, no transcript is loaded, no file is tailed and no command catalog is fetched; the periodic history rescan re-reads only files whose modification time changed. Idle CPU is 0%; the optional background animation costs a few percent, so it is off by default.
 - **Parallel sessions are isolated with git worktrees, not by Pitwall.** A session started with `claude --worktree <name>` works in `<repo>/.claude/worktrees/<name>`; Pitwall switches the session's `cwd` to what the CLI reports, so diff, files, shell and terminal hand-off all follow the worktree. Nothing about worktrees is stored by Pitwall: the path itself says it is one (`Worktrees.name(inPath:)`). `-p` runs leave the worktree and its lock behind, so removal is an explicit action.
 - **One process per session, kept alive between turns**; model and permission mode change live over control requests; effort, extra folders and Full access restart the process on the next send (resuming the same session).
+
+- **Workers are ordinary sessions, not subagents.** The user can open one, answer it, or take over. Pitwall holds the rules rather than trusting the lead's prompt: every batch of workers needs the user's approval in every permission mode, workers never inherit Full access, their permission requests go to the user, a worker the user stopped can't be restarted by the lead, at most 4 are busy at once, and after 30 report-driven turns in a row the lead waits for the user.
 
 ## Concurrency
 

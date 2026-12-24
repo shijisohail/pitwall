@@ -108,7 +108,7 @@ extension Conversation {
 
     /// A worktree can only be chosen before the session exists: `--worktree` is a launch option.
     var canChooseWorktree: Bool {
-        sessionID == nil && messages.isEmpty && runner == nil && !inWorktree && historyPath == nil && loadState == .loaded
+        crew == nil && sessionID == nil && messages.isEmpty && runner == nil && !inWorktree && historyPath == nil && loadState == .loaded
     }
 
     /// The folder to launch `claude` in. A session's worktree may have been deleted since; the CLI then resumes it in the

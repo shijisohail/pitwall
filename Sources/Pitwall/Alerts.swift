@@ -20,7 +20,8 @@ enum Alerts {
     }
 
     @MainActor static func needsYou(_ c: Conversation, _ a: Approval) {
-        guard AppSettings.shared.notifyWhenAway, !isWatching(c) else { return }
+        // A worker's approvals also show in its lead's chat.
+        guard AppSettings.shared.notifyWhenAway, !isWatching(c), !(c.lead.map(isWatching) ?? false) else { return }
         deliver(Message(title: "\(c.title) needs you", body: describe(a), sessionID: c.id, needsYou: true))
     }
 

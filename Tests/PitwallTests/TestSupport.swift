@@ -92,7 +92,7 @@ while IFS= read -r line; do
     *'"type":"user"'*)
       emit '{"type":"system","subtype":"init","session_id":"'"$sid"'","model":"fake-model"}'
       case "$line" in
-        *'rename"'*)   # a bare /rename: the CLI names the session itself and answers without a model turn
+        *'rename"'*|*'/rename '*)   # a bare /rename: the CLI names the session itself and answers without a model turn
           emit '{"type":"system","subtype":"session_title_changed","title":"fake-generated-title","session_id":"'"$sid"'"}'
           emit '{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","session_id":"'"$sid"'","total_cost_usd":0.02}' ;;
         *approve*)
@@ -114,15 +114,20 @@ while IFS= read -r line; do
 done
 """#
 
-/// Points the app at the fake CLI for the duration of `body`.
+@MainActor private var fakeClaudeInUse = false
+
+/// Points the app at the fake CLI for the duration of `body`. The path is process-wide and suites run side by side, so only
+/// one test holds it at a time, and nothing may fall back to the real CLI meanwhile.
 @MainActor func withFakeClaude<T>(_ body: () async throws -> T) async rethrows -> T {
     try await withTempDirAsync { dir in
         let path = dir.appendingPathComponent("claude")
         try? fakeClaudeScript.write(to: path, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
-        let saved = ClaudeRunner.pathOverride
-        ClaudeRunner.pathOverride = path.path
-        defer { ClaudeRunner.pathOverride = saved }
+        while fakeClaudeInUse { try? await Task.sleep(for: .milliseconds(10)) }
+        fakeClaudeInUse = true
+        let saved = (ClaudeRunner.pathOverride, ClaudeRunner.discoveryEnabled)
+        (ClaudeRunner.pathOverride, ClaudeRunner.discoveryEnabled) = (path.path, false)
+        defer { (ClaudeRunner.pathOverride, ClaudeRunner.discoveryEnabled) = saved; fakeClaudeInUse = false }
         return try await body()
     }
 }

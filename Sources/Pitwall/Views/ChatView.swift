@@ -116,6 +116,7 @@ struct ChatView: View {
                     SideAnswers(conversation: conversation)
                     WorkflowsBar(conversation: conversation)
                     TasksBar(conversation: conversation)
+                    CrewBar(conversation: conversation)
                     RunningBar(conversation: conversation)
                     ApprovalStack(conversation: conversation)
                     Composer(conversation: conversation).modifier(ComposerLift())
@@ -263,15 +264,26 @@ struct EmptyState: View {
         ("map", "Plan a feature", "Think first, no edits until you say so.", "/plan"),
     ]
 
+    /// These go into the prompt box to be completed, not straight to the lead.
+    private let leadIdeas: [(String, String, String, String)] = [
+        ("point.3.connected.trianglepath.dotted", "Build a feature as a team", "Parallel workers, then one that tests the result.", "Split this between workers, then have one more worker test the combined result. Have Pitwall check each one with the project's test command. The feature: "),
+        ("flag.checkered", "Race approaches", "Several attempts at one job; you pick the winner.", "Race three workers on this, each with a different approach, so I can compare and pick one. The job: "),
+        ("magnifyingglass", "Investigate from several angles", "Workers look for the cause without changing code.", "Have workers investigate different possible causes in parallel, without changing any files, then tell me the most likely one with evidence. The problem: "),
+    ]
+
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "sparkles").font(.system(size: 34, weight: .light))
                 .frame(width: 84, height: 84).panel(RoundedRectangle(cornerRadius: 16), tint: HTB.green.opacity(0.08), border: HTB.green.opacity(0.5))
             Text("What are we building in \((conversation.cwd as NSString).lastPathComponent)?")
                 .font(.system(size: 26, weight: .semibold)).multilineTextAlignment(.center)
+            if conversation.isLead {
+                Text("Describe a goal. The lead proposes workers for you to approve, runs them, and reports back here.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+            }
             VStack(spacing: 10) {
-                ForEach(ideas, id: \.1) { icon, title, sub, prompt in
-                    Button { conversation.send(prompt) } label: {
+                ForEach(conversation.isLead ? leadIdeas : ideas, id: \.1) { icon, title, sub, prompt in
+                    Button { if conversation.isLead { Store.shared.composerInsert = prompt } else { conversation.send(prompt) } } label: {
                         HStack(spacing: 12) {
                             Image(systemName: icon).foregroundStyle(.tint).frame(width: 22)
                             VStack(alignment: .leading, spacing: 2) {

@@ -41,6 +41,13 @@ struct TaskNotification: Identifiable, Equatable {
                                 toolUses: tag("tool_uses").flatMap(Int.init), tokens: tag("subagent_tokens").flatMap(Int.init), raw: raw)
     }
 
+    /// What opening the row shows: a worker's report as text (see Crew.swift), otherwise the raw notification.
+    var expandedText: String {
+        guard toolUseID.isEmpty, let a = raw.range(of: "<result>"), let b = raw.range(of: "</result>", options: .backwards), a.upperBound <= b.lowerBound else { return raw }
+        let t = raw[a.upperBound..<b.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? raw : t
+    }
+
     var title: String { summary.isEmpty ? "Background agent \(status.isEmpty ? "update" : status)" : summary }
 
     /// "53s · 5 tools · 27.7k tokens"

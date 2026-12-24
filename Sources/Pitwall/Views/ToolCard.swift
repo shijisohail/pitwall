@@ -10,7 +10,7 @@ extension Block {
         case "Grep": ("magnifyingglass", .teal)
         case "Glob": ("doc.text.magnifyingglass", .teal)
         case "WebFetch", "WebSearch": ("globe", .cyan)
-        case "Task", "Agent": ("person.2", .pink)
+        case "Task", "Agent", Crew.spawnTool: ("person.2", .pink)
         case "TodoWrite": ("checklist", .green)
         case "AskUserQuestion": ("questionmark.bubble", .yellow)
         case "ExitPlanMode", "EnterPlanMode": ("map", .mint)

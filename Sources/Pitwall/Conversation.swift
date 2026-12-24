@@ -73,6 +73,38 @@ final class Conversation: Identifiable {
     /// session exists. Once running, the folder the CLI reports (`cwd`) is the truth.
     var worktreeName: String?
 
+    /// Lead or worker in an orchestrated team (see Crew.swift); nil for an ordinary session.
+    var crew: CrewRole?
+    var crewOutcome: CrewOutcome?
+    /// Worker: the user stopped it, so the lead may not restart it.
+    var crewStoppedByUser = false
+    var crewMerging = false
+    /// Worker: its task while it waits for others to finish (see CrewFlow.swift).
+    var crewTask: String?
+    var crewStarting = false
+    /// Worker: Pitwall is running its check, how that ended, and how often it was sent back.
+    var crewChecking = false
+    var crewCheckPassed: Bool?
+    @ObservationIgnored var crewCheckTries = 0
+    @ObservationIgnored var crewCheckRun = 0
+    /// Worker: when the current turn began, and the time spent in earlier ones.
+    var crewBegan: Date?
+    var crewSeconds: TimeInterval = 0
+    var crewSnapshot: CrewSnapshot?
+    /// Lead: workers whose changes would not merge together right now (see CrewRadar.swift).
+    var crewConflicts: [CrewConflict] = []
+    @ObservationIgnored var crewScanning = false
+    /// Worker: the lead itself is stopping it and needs no report about that.
+    @ObservationIgnored var crewMuted = false
+    /// Lead: reports waiting to be read, and whether they must wait for the user (after Stop or a failed turn).
+    @ObservationIgnored var crewInbox: [CrewUpdate] = []
+    @ObservationIgnored var crewHeld = false
+    @ObservationIgnored var crewAutoTurns = 0
+    /// Lead: the current turn was started by a report, not by the user.
+    @ObservationIgnored var crewWoken = false
+    @ObservationIgnored var crewSpawnsApproved = 0
+    @ObservationIgnored var crewNamed = false
+
     /// Shell commands Claude Code is running for this session (see BackgroundTasks.swift).
     var tasks: [BackgroundTask] = []
     var tasksExpanded = false
@@ -115,7 +147,8 @@ final class Conversation: Identifiable {
     }
 
     func update(from m: SessionMeta) {
-        title = m.title; searchText = m.searchText; entrypoint = m.entrypoint
+        if crew?.leadID == nil || runner == nil { title = m.title }     // a live worker keeps its name until /rename has recorded it
+        searchText = m.searchText; entrypoint = m.entrypoint
         if historyPath == nil { historyPath = m.path; attachTail() }
         if runner == nil { updatedAt = m.date }
         externallyActive = runner == nil && Date().timeIntervalSince(m.date) < 12
@@ -190,6 +223,7 @@ final class Conversation: Identifiable {
             }
         }
         if images.isEmpty, text.hasPrefix("!"), text.count > 1 { runLocal(String(text.dropFirst())); return true }
+        if crewTask != nil || crewStarting { return enqueue(text, images: images) }     // goes out after its first turn
         if externallyActive, runner == nil {
             switch confirmExternal() {
             case .cancel: return false
@@ -197,7 +231,17 @@ final class Conversation: Identifiable {
             case .anyway: break
             }
         }
+        crewUserSpoke()
+        return transmit(text, images: images)
+    }
 
+    /// Hands a prompt to Claude as is: no slash commands, no `!` shell, no questions asked. Agents' messages come this way too.
+    @discardableResult
+    func transmit(_ text: String, images: [NSImage] = []) -> Bool {
+        guard !isRunning, loadState != .loading else { return false }
+        crewMuted = false
+        cancelCrewCheck()
+        if crew?.leadID != nil { crewBegan = Date(); crewOutcome = nil }
         var blocks: [Block] = images.compactMap { Self.png($0) }.map { Block(kind: .image, imageData: $0) }
         if !text.isEmpty { blocks.append(Block(kind: .text, text: text)) }
         messages.append(ChatMessage(role: .user, blocks: blocks))
@@ -230,6 +274,7 @@ final class Conversation: Identifiable {
     }
 
     func stop() {
+        crewStopped()
         stopRequested = true
         approvals.removeAll()
         if !drainAfterStop { restoreQueueToDraft() }      // Esc pulls queued messages back into the input, like Claude Code
@@ -302,7 +347,10 @@ final class Conversation: Identifiable {
             self.runner = nil; self.isRunning = false; self.turnStart = nil; self.approvals.removeAll()
             self.endAllTasks(); self.endAllWorkflows()
             self.resyncTail()
-            if was { self.fail(code == 0 ? "Claude exited unexpectedly." : "Claude exited (\(code)). \(err)") }
+            if was {
+                self.fail(code == 0 ? "Claude exited unexpectedly." : "Claude exited (\(code)). \(err)")
+                self.crewTurnEnded(failed: true, stopped: false)
+            }
         }
         let o = launchOptions()
         guard FileManager.default.fileExists(atPath: o.cwd) else {
@@ -312,7 +360,7 @@ final class Conversation: Identifiable {
         runner = r; forkFrom = nil; resumeAt = nil
         stopTail()
         let dir = cwd
-        r.request("initialize") { [weak self] body in
+        r.request("initialize", isLead ? ["sdkMcpServers": [Crew.server]] : [:]) { [weak self] body in
             guard let b = body else { return }
             let cat = Catalog(b)
             self?.store?.catalogs[dir] = cat
@@ -334,7 +382,7 @@ final class Conversation: Identifiable {
         if AppSettings.shared.promptSuggestions, ClaudeRunner.supports("--prompt-suggestions") { o.extraArgs.append("--prompt-suggestions") }
         if permission == .bypassPermissions { o.extraArgs = ["--allow-dangerously-skip-permissions"] }
         if AppSettings.shared.claudeInChrome { o.extraArgs.append("--chrome") }
-        o.extraArgs += worktreeArguments
+        o.extraArgs += worktreeArguments + crewArguments
         return o
     }
 
@@ -421,6 +469,7 @@ final class Conversation: Identifiable {
             if remember["type"] as? String == "setMode", let m = remember["mode"] as? String,
                let pm = PermissionMode.allCases.first(where: { $0.control == m }) { setPermissionSilently(pm) }
         }
+        if a.tool == Crew.spawnTool, isLead { crewSpawnsApproved += 1 }
         runner?.respond(a.id, resp)
         approvals.removeAll { $0.id == a.id }
         Triage.shared.afterAnswer(self)
@@ -439,11 +488,18 @@ final class Conversation: Identifiable {
 
     private func handleControlRequest(_ e: [String: Any]) {
         guard let id = e["request_id"] as? String, let r = e["request"] as? [String: Any] else { return }
+        if isLead, r["subtype"] as? String == "mcp_message", r["server_name"] as? String == Crew.server {
+            handleCrewMessage(id, r["message"] as? [String: Any] ?? [:]); return
+        }
         guard r["subtype"] as? String == "can_use_tool" else {
             Log.cli.warning("unsupported control request: \(r["subtype"] as? String ?? "?", privacy: .public)")
             runner?.respondError(id, "Pitwall doesn't handle \(r["subtype"] as? String ?? "this") requests yet."); return
         }
         let tool = r["tool_name"] as? String ?? ""
+        if tool == Crew.spawnTool, isLead, let store,
+           case .failure(let e) = store.crewSpawn(r["input"] as? [String: Any] ?? [:], lead: self) {
+            runner?.respond(id, ["behavior": "deny", "message": e.message]); return      // don't ask about a plan that can't start
+        }
         approvals.append(Approval(
             id: id, kind: tool == "AskUserQuestion" ? .question : tool == "ExitPlanMode" ? .plan : .tool,
             tool: tool, input: r["input"] as? [String: Any] ?? [:],
@@ -487,6 +543,7 @@ final class Conversation: Identifiable {
             if let sid = e["session_id"] as? String {
                 sessionID = sid
                 if historyPath == nil { store?.markOwned(sid) }
+                store?.saveCrew(self)
             }
             if let m = e["model"] as? String { modelName = m }
             if let c = e["cwd"] as? String { adoptWorkingDirectory(c) }
@@ -524,7 +581,10 @@ final class Conversation: Identifiable {
         let wasStopped = stopRequested
         isRunning = false; turnStart = nil; approvals.removeAll(); retryNote = nil; stopRequested = false
         updatedAt = Date()
-        if !wasStopped { FinishSound.playIfEnabled(); Alerts.finished(self) }
+        if !wasStopped, !crewQuiet { FinishSound.playIfEnabled(); Alerts.finished(self) }
+        if let name = crew?.name, !name.isEmpty, !crewNamed, !failed, !wasStopped, runner?.isAlive == true {
+            crewNamed = true; silentResults += 1; runner?.sendUser("/rename \(name)")     // so the name survives a relaunch
+        }
         if autoNamePending {
             autoNamePending = false
             if !failed, !wasStopped, turnHadAssistant, runner?.isAlive == true {
@@ -534,6 +594,7 @@ final class Conversation: Identifiable {
         // A clean finish continues with the queue. A stop or an error leaves it alone (a stop already handed it back).
         if drainAfterStop { drainAfterStop = false; drainQueue() }
         else if !failed, !wasStopped { drainQueue() }
+        if !isRunning { crewTurnEnded(failed: failed && !wasStopped, stopped: wasStopped) }
     }
 
     private func handleStream(_ ev: [String: Any]) {
