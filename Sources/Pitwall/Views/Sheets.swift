@@ -33,6 +33,7 @@ struct SheetHost: View {
         case .memory: MemorySheet()
         case .diff: DiffSheet()
         case .status: StatusSheet()
+        case .stats: LiveStatsSheet()
         case .projects: ProjectsSheet()
         case .config(let tab): ConfigSheet(tab: tab)
         case .viewer(let path): FileViewerSheet(path: path)

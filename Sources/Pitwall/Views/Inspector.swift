@@ -7,6 +7,7 @@ struct InspectorView: View {
     @Bindable private var settings = AppSettings.shared
     @State private var tab = "changes"
     @State private var changes: [FileChange] = []
+    @State private var scope: ChangeScope = .session
     @State private var collapsed: Set<String> = []
     @State private var reverted: Set<String> = []
     /// A review note being written, on the line it is about.
@@ -46,7 +47,7 @@ struct InspectorView: View {
         .padding(16).padding(.top, 14)
         .frame(width: 392).frame(maxHeight: .infinity, alignment: .top)
         .background(.black.opacity(0.14))
-        .task(id: token) { changes = conversation.fileChanges() }
+        .task(id: "\(token)-\(scope.rawValue)") { changes = conversation.fileChanges(scope: scope) }
     }
 
     private func tabButton(_ id: String, _ title: String, badge: Int = 0) -> some View {
@@ -65,8 +66,11 @@ struct InspectorView: View {
     // MARK: Changes
 
     @ViewBuilder private var changesTab: some View {
+        Picker("Changes", selection: $scope) { ForEach(ChangeScope.allCases) { Text($0.rawValue).tag($0) } }
+            .pickerStyle(.segmented).labelsHidden().help("Everything this session changed, or only what the last prompt changed")
         if changes.isEmpty {
-            empty("No file changes yet", "Edits Claude makes in this session appear here as a live diff.")
+            empty(scope == .lastTurn ? "No edits in the last turn" : "No file changes yet",
+                  scope == .lastTurn ? "Switch to Session to see everything this chat has changed." : "Edits Claude makes in this session appear here as a live diff.")
         } else {
             commentsBar
             HStack {

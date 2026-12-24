@@ -15,9 +15,10 @@ struct ApprovalStack: View {
                     case .plan: PlanCard(conversation: conversation, a: a)
                     }
                 }
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.96)), removal: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.2), value: conversation.approvals.count)
+        .animation(.spring(response: 0.5, dampingFraction: 0.78), value: conversation.approvals.count)
     }
 }
 

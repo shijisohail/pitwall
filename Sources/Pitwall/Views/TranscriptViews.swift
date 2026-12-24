@@ -28,11 +28,9 @@ struct ToolGroupRow: View {
                     Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(open ? 90 : 0))
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8).contentShape(Rectangle())
+                .padding(.horizontal, 2).padding(.vertical, 6).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .background(.white.opacity(open ? 0.05 : 0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.06)))
             .help(open ? "Hide the tool calls" : "Show each tool call")
             .accessibilityLabel(Transcript.summary(blocks) + (running != nil ? ", working" : ""))
 

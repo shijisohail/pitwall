@@ -25,7 +25,12 @@ final class Conversation: Identifiable {
     var contextTokens = 0
     var contextWindow = 200_000
     var updatedAt: Date
-    var isRunning = false
+    var isRunning = false {
+        didSet {
+            guard oldValue != isRunning else { return }
+            if isRunning { Triage.shared.noteStarted(self) } else { Triage.shared.noteFinished(self) }
+        }
+    }
     var approvals: [Approval] = [] {
         // Answered (or cancelled) here first: tell Coucou to drop its copy of the card.
         didSet { if !coucouPending.isEmpty { pruneCoucou() } }
@@ -418,11 +423,13 @@ final class Conversation: Identifiable {
         }
         runner?.respond(a.id, resp)
         approvals.removeAll { $0.id == a.id }
+        Triage.shared.afterAnswer(self)
     }
 
     func deny(_ a: Approval, message: String? = nil) {
         runner?.respond(a.id, ["behavior": "deny", "message": (message?.isEmpty == false ? message! : "The user denied this action.")])
         approvals.removeAll { $0.id == a.id }
+        Triage.shared.afterAnswer(self)
     }
 
     /// The CLI already switched modes itself; mirror it in the UI without re-sending a request.

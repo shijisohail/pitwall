@@ -15,6 +15,12 @@ final class AppSettings {
         didSet { defaults.set(claudePath, forKey: "claudePath"); ClaudeRunner.pathOverride = claudePath.isEmpty ? nil : claudePath }
     }
     var animatedBackground: Bool { didSet { defaults.set(animatedBackground, forKey: "animatedBackground") } }
+    /// The flat, VS Code Agents-window look: solid background, hairline borders, no glass cards, quiet header buttons.
+    var flatStyle: Bool { didSet { defaults.set(flatStyle, forKey: "flatStyle") } }
+    /// Show how many sessions need you on the Dock icon.
+    var dockBadge: Bool { didSet { defaults.set(dockBadge, forKey: "dockBadge") } }
+    /// After answering an approval, jump to the next session that needs you.
+    var autoAdvance: Bool { didSet { defaults.set(autoAdvance, forKey: "autoAdvance") } }
     var confirmQuitWhileRunning: Bool { didSet { defaults.set(confirmQuitWhileRunning, forKey: "confirmQuit") } }
     /// Set once the user has seen (and dismissed) the one-time tip about macOS folder permissions.
     var permissionsTipDismissed: Bool { didSet { defaults.set(permissionsTipDismissed, forKey: "permissionsTipDismissed") } }
@@ -76,6 +82,9 @@ final class AppSettings {
         let stored = PermissionMode(rawValue: defaults.string(forKey: "defaultPermission") ?? "") ?? .acceptEdits
         defaultPermission = stored == .bypassPermissions ? .acceptEdits : stored
         claudePath = defaults.string(forKey: "claudePath") ?? ""
+        flatStyle = defaults.object(forKey: "flatStyle") as? Bool ?? false
+        dockBadge = defaults.object(forKey: "dockBadge") as? Bool ?? true
+        autoAdvance = defaults.object(forKey: "autoAdvance") as? Bool ?? true
         animatedBackground = defaults.object(forKey: "animatedBackground") as? Bool ?? false     // costs ~4% CPU while idle, so opt-in
         confirmQuitWhileRunning = defaults.object(forKey: "confirmQuit") as? Bool ?? true
         permissionsTipDismissed = defaults.object(forKey: "permissionsTipDismissed") as? Bool ?? false

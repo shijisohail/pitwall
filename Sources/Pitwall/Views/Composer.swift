@@ -174,6 +174,7 @@ struct Composer: View {
         }
         .onChange(of: store.composerInsert) { if let s = store.composerInsert { text = s; store.composerInsert = nil; focused = true } }
         .onPasteCommand(of: [.image, .png, .tiff]) { _ in pasteImages() }
+        .pasteImages(into: conversation)
         .onChange(of: conversation.draftAppend) { flushDraftAppend() }
         .onAppear { flushDraftAppend() }       // a new branch arrives with its prompt already waiting
     }
@@ -366,7 +367,7 @@ struct Composer: View {
     }
 
     private func pasteImages() {
-        if let imgs = NSPasteboard.general.readObjects(forClasses: [NSImage.self]) as? [NSImage] { conversation.draftImages += imgs }
+        conversation.draftImages += PasteIntake.images()
     }
 
     /// Dropped non-image files arrive as `@path` mentions; append them to the prompt.

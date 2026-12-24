@@ -4,12 +4,16 @@ import AppKit
 struct ChatView: View {
     @Bindable var conversation: Conversation
     @Binding var inspectorOpen: Bool
+    /// Shown beside the main chat ("Open to the Side"): no sidebar or inspector toggles, and a close button.
+    var isSide = false
     @Environment(Store.self) private var store
     @Bindable private var settings = AppSettings.shared
     @State private var chatHeight: CGFloat = 800
     /// True while the transcript end is in view. Streaming output only follows the end while pinned, so scrolling up to read is never fought.
     @State private var pinned = true
     @State private var lastContentHeight: CGFloat = 0
+    /// Off until the transcript has loaded, so a whole history arriving at once doesn't spring in row by row.
+    @State private var animateRows = false
 
     private var scrollToken: Int {
         let last = conversation.messages.last?.blocks.last
@@ -66,6 +70,7 @@ struct ChatView: View {
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                    .animation(animateRows ? .spring(response: 0.45, dampingFraction: 0.78) : nil, value: conversation.messages.count)
                     .padding(.horizontal, 26).padding(.top, 8).padding(.bottom, 24)
                 }
                 .defaultScrollAnchor(.bottom)
@@ -80,7 +85,8 @@ struct ChatView: View {
                     if e.distance > 60 { pinned = false } else if e.distance < 24 { pinned = true }
                 }
                 .onChange(of: scrollToken) { follow(proxy) }
-                .onChange(of: conversation.loadState) { jump(proxy) }
+                .onChange(of: conversation.loadState) { jump(proxy); animateRows = conversation.loadState == .loaded }
+                .onAppear { animateRows = conversation.loadState == .loaded }
                 // Sending a message always returns to the end.
                 .onChange(of: conversation.messages.count) { if conversation.messages.last?.role == .user { jump(proxy) } }
                 // The area under the chat grows when a task or a side answer appears or the Tasks bar opens: keep the end in view.
@@ -112,7 +118,7 @@ struct ChatView: View {
                     TasksBar(conversation: conversation)
                     RunningBar(conversation: conversation)
                     ApprovalStack(conversation: conversation)
-                    Composer(conversation: conversation)
+                    Composer(conversation: conversation).modifier(ComposerLift())
                 }
                 .frame(maxWidth: 760).padding(.horizontal, 26).padding(.bottom, 16).padding(.top, 24).frame(maxWidth: .infinity)
                 // Dark and frosted, so the transcript scrolling underneath blurs behind the bars and the prompt box instead of cluttering them.
@@ -134,12 +140,14 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Button { withAnimation(.snappy(duration: 0.25)) { settings.sessionListOpen.toggle() } } label: { Image(systemName: "sidebar.left") }
-                .buttonStyle(HTBSecondary(circle: true)).help(settings.sessionListOpen ? "Hide session list (⌃⌘S)" : "Show session list (⌃⌘S)")
-                .accessibilityLabel("Toggle session list")
+            if !isSide {
+                Button { withAnimation(.snappy(duration: 0.25)) { settings.sessionListOpen.toggle() } } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(HTBSecondary(circle: true)).help(settings.sessionListOpen ? "Hide session list (⌃⌘S)" : "Show session list (⌃⌘S)")
+                    .accessibilityLabel("Toggle session list")
+            }
             VStack(alignment: .leading, spacing: 3) {
-                Text(conversation.title).font(.system(size: 16, weight: .semibold, design: .monospaced)).lineLimit(1)
-                Text(meta).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(conversation.title).font(.system(size: settings.flatStyle ? 14 : 16, weight: .semibold, design: settings.flatStyle ? .default : .monospaced)).lineLimit(1)
+                Text(meta).font(.system(size: 11.5, design: settings.flatStyle ? .default : .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
             if let w = conversation.worktreeLabel { worktreePill(w) }
@@ -147,8 +155,13 @@ struct ChatView: View {
             Button { conversation.openInTerminal() } label: { Image(systemName: "terminal") }
                 .buttonStyle(HTBSecondary(circle: true)).help("Continue this session in Terminal (⇧⌘T)").accessibilityLabel("Open in Terminal")
                 .disabled(conversation.isRunning)
-            Button { withAnimation(.snappy(duration: 0.25)) { inspectorOpen.toggle() } } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(HTBSecondary(circle: true)).help(inspectorOpen ? "Hide inspector" : "Show inspector").accessibilityLabel("Toggle inspector")
+            if isSide {
+                Button { withAnimation(.snappy(duration: 0.25)) { SidePane.shared.close() } } label: { Image(systemName: "xmark") }
+                    .buttonStyle(HTBSecondary(circle: true)).help("Close this side pane").accessibilityLabel("Close side pane")
+            } else {
+                Button { withAnimation(.snappy(duration: 0.25)) { inspectorOpen.toggle() } } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(HTBSecondary(circle: true)).help(inspectorOpen ? "Hide inspector" : "Show inspector").accessibilityLabel("Toggle inspector")
+            }
             actions
         }
         .padding(.horizontal, 26).padding(.top, 14).padding(.bottom, 10)
