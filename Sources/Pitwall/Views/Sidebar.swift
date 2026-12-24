@@ -11,6 +11,9 @@ struct SessionList: View {
 
     var body: some View {
         @Bindable var store = store
+        // Filter and sort once per update, not once per project group and again for the footer.
+        let filtered = store.filtered
+        let byProject = Dictionary(grouping: filtered.filter { !store.isPinned($0) }) { store.owner($0) ?? "" }
         VStack(spacing: 0) {
             VStack(spacing: 2) {
                 action("square.and.pencil", "New Session") { store.newConversation() }
@@ -31,12 +34,12 @@ struct SessionList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     pinnedSection
-                    ForEach(store.projects) { p in project(p) }
-                    if store.filtered.isEmpty { Text(store.query.isEmpty ? "No sessions yet" : "No matches").font(.callout).foregroundStyle(.tertiary).padding(12) }
+                    ForEach(store.projects) { p in project(p, all: byProject[p.path] ?? []) }
+                    if filtered.isEmpty { Text(store.query.isEmpty ? "No sessions yet" : "No matches").font(.callout).foregroundStyle(.tertiary).padding(12) }
                 }.padding(.horizontal, 8)
             }.scrollIndicators(.hidden)
 
-            footer
+            footer(count: filtered.count)
         }
         .frame(width: 236)
     }
@@ -55,8 +58,7 @@ struct SessionList: View {
         }
     }
 
-    private func project(_ p: Project) -> some View {
-        let all = store.conversations(in: p)
+    private func project(_ p: Project, all: [Conversation]) -> some View {
         let showAll = expanded.contains(p.id) || !store.query.isEmpty
         let isFolded = folded.contains(p.id) && store.query.isEmpty
         let hot = hovered == p.id
@@ -119,7 +121,7 @@ struct SessionList: View {
         }.buttonStyle(.plain).foregroundStyle(.primary.opacity(0.85))
     }
 
-    private var footer: some View {
+    private func footer(count: Int) -> some View {
         VStack(spacing: 8) {
             if store.isScanning {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading history…").font(.caption) }.foregroundStyle(.secondary)
@@ -134,7 +136,7 @@ struct SessionList: View {
                     Button("Refresh") { Task { await store.scan() } }
                 } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
                     .menuStyle(.button).buttonStyle(.plain).foregroundStyle(.secondary).fixedSize()
-                Text("\(store.filtered.count) sessions").font(.caption).foregroundStyle(.tertiary)
+                Text("\(count) sessions").font(.caption).foregroundStyle(.tertiary)
                 Spacer()
             }
         }
@@ -201,7 +203,7 @@ private struct SessionRow: View {
                     }
                 }
             }
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: selected)
+            .animation(.easeOut(duration: 0.14), value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(c.title), \(!c.approvals.isEmpty ? "needs your input" : c.isRunning ? "working" : c.externallyActive ? "active in a terminal" : "idle")")
