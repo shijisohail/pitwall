@@ -32,6 +32,7 @@ struct SheetHost: View {
         case .mcp: MCPSheet()
         case .memory: MemorySheet()
         case .diff: DiffSheet()
+        case .workerDiff(let id): DiffSheet(workerID: id)
         case .status: StatusSheet()
         case .stats: LiveStatsSheet()
         case .projects: ProjectsSheet()
@@ -314,10 +315,14 @@ struct ConfigSheet: View {
 
 struct DiffSheet: View {
     @Environment(Store.self) private var store
+    /// Set to review everything a worker changed since it branched off, instead of the current session's uncommitted work.
+    var workerID: String? = nil
     @State private var lines: [String]?
 
+    private var worker: Conversation? { store.conversations.first { $0.id == workerID } }
+
     var body: some View {
-        SheetFrame(title: "Uncommitted Changes", width: 820, height: 640) {
+        SheetFrame(title: worker.map { "Changes by \($0.crew?.name ?? $0.title)" } ?? "Uncommitted Changes", width: 820, height: 640) {
             if let lines {
                 ScrollView([.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -331,6 +336,10 @@ struct DiffSheet: View {
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .task {
+            if let w = worker, let lead = w.lead {
+                let (out, _) = await Shell.run(CrewMerge.diffCommand(leadFolder: lead.cwd), cwd: w.cwd, timeout: 30)
+                lines = out.components(separatedBy: "\n"); return
+            }
             guard let c = store.current else { return }
             let (out, _) = await Shell.run("git status --short 2>&1; echo; git diff --no-color 2>&1 | head -4000", cwd: c.cwd, timeout: 20)
             lines = out.components(separatedBy: "\n")

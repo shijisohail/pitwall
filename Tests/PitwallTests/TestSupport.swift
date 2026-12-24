@@ -92,7 +92,7 @@ while IFS= read -r line; do
     *'"type":"user"'*)
       emit '{"type":"system","subtype":"init","session_id":"'"$sid"'","model":"fake-model"}'
       case "$line" in
-        *'rename"'*)   # a bare /rename: the CLI names the session itself and answers without a model turn
+        *'rename"'*|*'/rename '*)   # a bare /rename: the CLI names the session itself and answers without a model turn
           emit '{"type":"system","subtype":"session_title_changed","title":"fake-generated-title","session_id":"'"$sid"'"}'
           emit '{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","session_id":"'"$sid"'","total_cost_usd":0.02}' ;;
         *approve*)

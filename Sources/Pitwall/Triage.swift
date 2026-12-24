@@ -89,6 +89,7 @@ final class Triage {
 
     /// A turn ended. It only counts if you weren't already watching that chat in the foreground, and didn't stop it yourself.
     func noteFinished(_ c: Conversation) {
+        if c.crewQuiet { return }       // its lead reads the result
         let store = Store.shared
         let watching = (NSApp?.isActive ?? false) && !store.showBoard && store.selection == c.id
         if !watching && !c.stopRequested { unread.insert(c.id) }

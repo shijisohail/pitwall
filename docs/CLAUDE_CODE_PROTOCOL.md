@@ -164,3 +164,13 @@ Nothing cleans up after `-p`: killing the process leaves the worktree on disk wi
 | Workflow agents at once / per run | 16 / 1000 | `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` |
 
 Agent teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`) do not spawn teammates under `-p`, so Pitwall cannot use them.
+
+## Serving tools to a session (orchestration)
+
+Verified live against **Claude Code 2.1.355**, 2026-12-24.
+
+- `initialize` with `"sdkMcpServers": ["pitwall"]` makes the CLI treat the host as an MCP server of that name; no extra process. It then sends `control_request`s `{"subtype":"mcp_message","server_name":"pitwall","message":<JSON-RPC>}`. Answer each with a success `control_response` whose `response` is `{"mcp_response":<JSON-RPC reply>}`, **notifications included** (Pitwall replies with an empty result).
+- Tools appear as `mcp__pitwall__<tool>`. Without `"_meta": {"anthropic/alwaysLoad": true}` on a tool, the model has to find it through `ToolSearch` first.
+- A `permissions.ask` rule passed with `--settings` prompts (`can_use_tool`) in `acceptEdits`, `auto` and `bypassPermissions` alike, with no `permission_suggestions`.
+- `--settings '{"worktree":{"baseRef":"head"}}'` with `--worktree <name>` branches from the launch folder's HEAD. Launched from a linked worktree, the new one still lands under the main checkout's `.claude/worktrees/`, but starts from the linked checkout's commit.
+- `permissions.deny: ["AskUserQuestion"]` removes the tool from the session.

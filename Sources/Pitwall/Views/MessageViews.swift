@@ -144,7 +144,7 @@ struct TaskNotificationRow: View {
             }
             .contentShape(Rectangle()).onTapGesture { withAnimation(.snappy(duration: 0.18)) { open.toggle() } }
             if open {
-                Text(note.raw).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(note.expandedText).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 8))
             }
         }

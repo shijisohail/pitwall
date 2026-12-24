@@ -113,6 +113,7 @@ struct ChatView: View {
                     SideAnswers(conversation: conversation)
                     WorkflowsBar(conversation: conversation)
                     TasksBar(conversation: conversation)
+                    CrewBar(conversation: conversation)
                     RunningBar(conversation: conversation)
                     ApprovalStack(conversation: conversation)
                     Composer(conversation: conversation).modifier(ComposerLift())
@@ -266,6 +267,10 @@ struct EmptyState: View {
                 .frame(width: 84, height: 84).panel(RoundedRectangle(cornerRadius: 16), tint: HTB.green.opacity(0.08), border: HTB.green.opacity(0.5))
             Text("What are we building in \((conversation.cwd as NSString).lastPathComponent)?")
                 .font(.system(size: 26, weight: .semibold)).multilineTextAlignment(.center)
+            if conversation.isLead {
+                Text("Describe a goal. The lead proposes workers for you to approve, runs them, and reports back here.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+            } else {
             VStack(spacing: 10) {
                 ForEach(ideas, id: \.1) { icon, title, sub, prompt in
                     Button { conversation.send(prompt) } label: {
@@ -280,6 +285,7 @@ struct EmptyState: View {
                         .padding(14).frame(maxWidth: 420, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).glassCard(16)
                 }
+            }
             }
             Text("Type / for commands, @ for files, ! to run a shell command").font(.caption).foregroundStyle(.tertiary)
         }

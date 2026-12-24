@@ -19,6 +19,7 @@ struct PitwallApp: App {
             CommandGroup(replacing: .appInfo) { Button("About Pitwall") { AppInfo.showAbout() } }
             CommandGroup(replacing: .newItem) {
                 Button("New Session") { store.newConversation() }.keyboardShortcut("n")
+                Button("New Orchestrator") { store.newLead() }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("New Tab") { store.newConversation() }.keyboardShortcut("t")
                 Button("Open Project…") { store.pickProject() }.keyboardShortcut("o")
                 Divider()

@@ -14,6 +14,7 @@ struct SessionList: View {
         VStack(spacing: 0) {
             VStack(spacing: 2) {
                 action("square.and.pencil", "New Session") { store.newConversation() }
+                action("person.3", "New Orchestrator") { store.newLead() }
                 action("calendar.badge.clock", "Automations") { store.sheet = .routines }
             }
             .padding(.horizontal, 8).padding(.top, 44)
@@ -49,7 +50,7 @@ struct SessionList: View {
                     Text("Pinned").font(.system(size: 11, weight: .bold, design: .monospaced)).textCase(.uppercase).tracking(0.6)
                 }
                 .foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 3)
-                ForEach(pins) { SessionRow(c: $0) }
+                ForEach(pins) { sessionWithWorkers($0) }
             }
         }
     }
@@ -87,11 +88,22 @@ struct SessionList: View {
             .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 3)
             .onHover { hovered = $0 ? p.id : (hovered == p.id ? nil : hovered) }
             if !isFolded {
-                ForEach(showAll ? all : Array(all.prefix(5))) { SessionRow(c: $0) }
-                if !showAll && all.count > 5 {
-                    Button("Show all \(all.count)") { expanded.insert(p.id) }.buttonStyle(.plain).font(.caption)
+                let tops = all.filter { !store.nestsUnderLead($0) }
+                ForEach(showAll ? tops : Array(tops.prefix(5))) { sessionWithWorkers($0) }
+                if !showAll && tops.count > 5 {
+                    Button("Show all \(tops.count)") { expanded.insert(p.id) }.buttonStyle(.plain).font(.caption)
                         .foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 4)
                 }
+            }
+        }
+    }
+
+    /// A lead's workers are listed under it.
+    @ViewBuilder private func sessionWithWorkers(_ c: Conversation) -> some View {
+        SessionRow(c: c)
+        if c.isLead, store.query.isEmpty {
+            ForEach(store.workers(of: c).filter { !store.isPinned($0) && (store.showArchived || !store.isArchived($0)) }) { w in
+                SessionRow(c: w).padding(.leading, 18)
             }
         }
     }
@@ -173,6 +185,7 @@ private struct SessionRow: View {
                 PulseDot(color: dot, pulsing: live)
                 Text(c.title).lineLimit(1).font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.primary : Color.primary.opacity(store.isArchived(c) ? 0.45 : 0.8))
+                if c.isLead { Image(systemName: "person.3.fill").font(.system(size: 9)).foregroundStyle(HTB.cyan).help("Orchestrator") }
                 if store.isArchived(c) { Image(systemName: "archivebox").font(.system(size: 10)).foregroundStyle(.tertiary) }
                 Spacer(minLength: 4)
                 Text(relativeTime(c.updatedAt)).font(.system(size: 10.5)).foregroundStyle(.tertiary)

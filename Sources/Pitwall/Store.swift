@@ -20,11 +20,12 @@ struct RecentProject: Identifiable {
 }
 
 enum SheetKind: Identifiable, Hashable {
-    case switcher, commands, mcp, memory, diff, status, stats, projects, config(String), viewer(String), routines, palette, shortcuts
+    case switcher, commands, mcp, memory, diff, workerDiff(String), status, stats, projects, config(String), viewer(String), routines, palette, shortcuts
     var id: String {
         switch self {
         case .config(let t): "config-\(t)"
         case .viewer(let p): "viewer-\(p)"
+        case .workerDiff(let id): "worker-diff-\(id)"
         default: "\(self)"
         }
     }
@@ -82,6 +83,8 @@ final class Store {
     private var loadingCatalogs: Set<String> = []
     private var didInitialSelect = false
     private let defaults: UserDefaults
+    /// Who leads and who works for whom, by session id, so teams survive a relaunch.
+    private var crewSaved: [String: CrewRole] = [:]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -91,6 +94,7 @@ final class Store {
         pinned = defaults.stringArray(forKey: "pinned") ?? []
         archived = defaults.stringArray(forKey: "archived") ?? []
         owned = Set(defaults.stringArray(forKey: "pitwallOwned") ?? [])
+        if let d = defaults.data(forKey: "crew"), let c = try? JSONDecoder().decode([String: CrewRole].self, from: d) { crewSaved = c }
         // Switching the Agent view on rebuilds each session's finished agents from its transcript; off clears them, so a
         // session never shows agents that were left "working" while tracking was paused.
         NotificationCenter.default.addObserver(forName: .agentViewChanged, object: nil, queue: .main) { [weak self] _ in
@@ -151,7 +155,8 @@ final class Store {
     func owner(ofPath p: String) -> String? {
         workspace.filter { p == $0 || p.hasPrefix($0 + "/") }.max { $0.count < $1.count }
     }
-    func owner(_ c: Conversation) -> String? { owner(ofPath: c.cwd) }
+    /// A worker belongs with its lead even if its worktree lies outside the opened folder (a lead in a linked checkout).
+    func owner(_ c: Conversation) -> String? { owner(ofPath: c.cwd) ?? lead(of: c).flatMap { owner(ofPath: $0.cwd) } }
 
     /// "Claude Code history only": hide sessions started by scripts/SDK runs, except ones Pitwall started itself.
     private func isVisible(_ c: Conversation, scoped: Bool, archived: Bool = false) -> Bool {
@@ -224,7 +229,7 @@ final class Store {
         for c in conversations { byID[c.id] = c; if let s = c.sessionID { byID[s] = c } }
         for m in metas {
             if let c = byID[m.id] { c.update(from: m) }
-            else { let c = Conversation(meta: m); c.store = self; conversations.append(c) }
+            else { let c = Conversation(meta: m); c.store = self; c.crew = crewSaved[m.id]; c.crewNamed = true; conversations.append(c) }
         }
         // Drop tabs whose session vanished or whose folder was closed.
         tabs.removeAll { id in conversations.first { $0.id == id }.map { owner($0) == nil } ?? true }
@@ -273,6 +278,20 @@ final class Store {
     func markOwned(_ id: String) {
         guard owned.insert(id).inserted else { return }
         defaults.set(Array(owned), forKey: "pitwallOwned")
+    }
+
+    func saveCrew(_ c: Conversation) {
+        guard let sid = c.sessionID, var role = c.crew else { return }
+        if !role.isLead { role.leadID = lead(of: c)?.sessionID ?? role.leadID }
+        guard crewSaved[sid] != role else { return }
+        crewSaved[sid] = role
+        if let d = try? JSONEncoder().encode(crewSaved) { defaults.set(d, forKey: "crew") }
+    }
+
+    /// Shown under its lead in the session list instead of on its own. A search lists everything flat.
+    func nestsUnderLead(_ c: Conversation) -> Bool {
+        guard query.isEmpty, let l = lead(of: c) else { return false }
+        return isVisible(l, scoped: true)
     }
 
     // MARK: Actions
@@ -390,7 +409,7 @@ final class Store {
         guard let dir = cwd ?? current?.cwd ?? projects.first?.path else { sheet = .projects; return }
         if owner(ofPath: dir) == nil { workspace.append(dir) }
         // Reuse an untouched empty session instead of piling up blanks.
-        if let blank = conversations.first(where: { $0.cwd == dir && $0.historyPath == nil && $0.messages.isEmpty && $0.sessionID == nil }) {
+        if let blank = conversations.first(where: { $0.cwd == dir && $0.crew == nil && $0.historyPath == nil && $0.messages.isEmpty && $0.sessionID == nil }) {
             open(blank); return
         }
         let c = Conversation(cwd: dir)

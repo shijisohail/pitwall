@@ -108,6 +108,7 @@ enum Palette {
         var out: [PaletteItem] = [
             PaletteItem(id: "new", title: "New Session", icon: "plus", shortcut: "⌘N") { store.newConversation() },
             PaletteItem(id: "new-wt", title: "New Session in a Worktree…", icon: "arrow.triangle.branch", keywords: "git isolate") { store.newWorktreeConversation() },
+            PaletteItem(id: "new-lead", title: "New Orchestrator", subtitle: "One lead agent that runs others", icon: "person.3", shortcut: "⇧⌘N", keywords: "orchestrate lead worker team crew agents") { store.newLead() },
             PaletteItem(id: "board", title: "Pit Wall", subtitle: "Every session at a glance", icon: "square.grid.2x2", shortcut: "⌘1", keywords: "board home") { store.showBoard = true },
             PaletteItem(id: "sessions", title: "Sessions", icon: "bubble.left.and.bubble.right", shortcut: "⌘2") {
                 if store.current == nil { store.selection = store.filtered.first?.id }
@@ -188,7 +189,7 @@ enum Palette {
 /// ⌘/: the keyboard shortcuts, in one place.
 struct ShortcutsSheet: View {
     private let groups: [(String, [(String, String)])] = [
-        ("Sessions", [("⌘N", "New session"), ("⌘T", "New tab"), ("⌘W", "Close tab (the session keeps working)"), ("⌃Tab / ⌃⇧Tab", "Next / previous tab"),
+        ("Sessions", [("⌘N", "New session"), ("⇧⌘N", "New orchestrator"), ("⌘T", "New tab"), ("⌘W", "Close tab (the session keeps working)"), ("⌃Tab / ⌃⇧Tab", "Next / previous tab"),
                       ("⇧⌘] / ⇧⌘[", "Next / previous tab"), ("⌘1 / ⌘2", "Pit Wall / Sessions"), ("⌘K", "Search all sessions"), ("⇧⌘T", "Continue in Terminal")]),
         ("Prompt box", [("Return", "Send (queues while Claude works)"), ("⇧Return", "New line"), ("Tab or →", "Use the suggested prompt"),
                         ("⇧Tab", "Cycle Ask first → Auto-edit → Plan"), ("↑ / ↓", "Earlier prompts; ↑ edits the newest queued message"),
