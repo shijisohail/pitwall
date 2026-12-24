@@ -26,7 +26,9 @@ All UI state types are `@MainActor` and `@Observable`. Child-process output is p
 | `Workflows.swift` | Tracks dynamic workflows (`task_type: "local_workflow"`): phases, agents, progress snapshots, stop. |
 | `Worktrees.swift` | Git worktree sessions: `--worktree` launch flag, adopting the worktree folder the CLI reports, safe removal (`git worktree remove`), name rules. |
 | `Crew.swift` | Orchestration: a lead session runs worker sessions through tools Pitwall serves it (`spawn_workers`, `list_workers`, `read_worker`, `send_to_worker`, `stop_worker`); reports wake the lead; limits and the approval gate. |
-| `CrewMerge.swift` | Brings a worker's branch into the lead's checkout, on the user's click only: commits leftovers, tests the merge in memory, then merges. |
+| `CrewFlow.swift` | Between a worker's turns: Pitwall's own check command and the send-back loop, workers that wait for others (`after`), races. |
+| `CrewRadar.swift` | Conflicts between running workers: records each folder as a commit object through a temporary index (nothing in the folder changes) and tries pairs with `git merge-tree`. |
+| `CrewMerge.swift` | Brings a worker's branch into the lead's checkout, on the user's click only: commits leftovers, tests the merge in memory, then merges. Also builds the worktree for a worker that continues others' work (that one is made by Pitwall, so `.worktreeinclude` is not applied to it). |
 | `Transcript.swift` | Transcript view modes (Normal, Thinking, Verbose): which blocks show, and runs of quiet tool calls folded into one row with a summary. |
 | `Rewind.swift` | Restore files to before a prompt (`rewind_files`, checkpoints) and branch the conversation from just before it (`--resume-session-at` + `--fork-session`); adopts prompt uuids from `--replay-user-messages`. |
 | `Routines.swift` | Scheduled and saved tasks: the model, the schedule maths, the 30-second clock, persistence in Application Support. `Store.runRoutine` starts each run as a new background session. |

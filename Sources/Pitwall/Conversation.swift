@@ -79,6 +79,21 @@ final class Conversation: Identifiable {
     /// Worker: the user stopped it, so the lead may not restart it.
     var crewStoppedByUser = false
     var crewMerging = false
+    /// Worker: its task while it waits for others to finish (see CrewFlow.swift).
+    var crewTask: String?
+    var crewStarting = false
+    /// Worker: Pitwall is running its check, how that ended, and how often it was sent back.
+    var crewChecking = false
+    var crewCheckPassed: Bool?
+    @ObservationIgnored var crewCheckTries = 0
+    @ObservationIgnored var crewCheckRun = 0
+    /// Worker: when the current turn began, and the time spent in earlier ones.
+    var crewBegan: Date?
+    var crewSeconds: TimeInterval = 0
+    var crewSnapshot: CrewSnapshot?
+    /// Lead: workers whose changes would not merge together right now (see CrewRadar.swift).
+    var crewConflicts: [CrewConflict] = []
+    @ObservationIgnored var crewScanning = false
     /// Worker: the lead itself is stopping it and needs no report about that.
     @ObservationIgnored var crewMuted = false
     /// Lead: reports waiting to be read, and whether they must wait for the user (after Stop or a failed turn).
@@ -208,6 +223,7 @@ final class Conversation: Identifiable {
             }
         }
         if images.isEmpty, text.hasPrefix("!"), text.count > 1 { runLocal(String(text.dropFirst())); return true }
+        if crewTask != nil || crewStarting { return enqueue(text, images: images) }     // goes out after its first turn
         if externallyActive, runner == nil {
             switch confirmExternal() {
             case .cancel: return false
@@ -224,6 +240,8 @@ final class Conversation: Identifiable {
     func transmit(_ text: String, images: [NSImage] = []) -> Bool {
         guard !isRunning, loadState != .loading else { return false }
         crewMuted = false
+        cancelCrewCheck()
+        if crew?.leadID != nil { crewBegan = Date(); crewOutcome = nil }
         var blocks: [Block] = images.compactMap { Self.png($0) }.map { Block(kind: .image, imageData: $0) }
         if !text.isEmpty { blocks.append(Block(kind: .text, text: text)) }
         messages.append(ChatMessage(role: .user, blocks: blocks))

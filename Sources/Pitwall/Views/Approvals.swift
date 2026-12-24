@@ -63,7 +63,7 @@ struct ToolApprovalCard: View {
                 Image(systemName: tool.toolIcon.name).foregroundStyle(tool.toolIcon.color)
                 if a.tool == Crew.spawnTool {
                     let n = (a.input["workers"] as? [Any])?.count ?? 0
-                    Text("The lead wants to start **\(n)** worker\(n == 1 ? "" : "s")")
+                    Text(a.input["race"] as? Bool == true ? "The lead wants **\(n)** workers to race on one job" : "The lead wants to start **\(n)** worker\(n == 1 ? "" : "s")")
                 } else { Text("Claude wants to use **\(a.tool)**") }
                 Spacer()
                 if let r = a.reason { Text(r).font(.caption).foregroundStyle(.secondary).lineLimit(1) }

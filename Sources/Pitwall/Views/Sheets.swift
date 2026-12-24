@@ -33,6 +33,8 @@ struct SheetHost: View {
         case .memory: MemorySheet()
         case .diff: DiffSheet()
         case .workerDiff(let id): DiffSheet(workerID: id)
+        case .crewMap(let id): CrewMapSheet(leadID: id)
+        case .race(let id): RaceSheet(workerID: id)
         case .status: StatusSheet()
         case .stats: LiveStatsSheet()
         case .projects: ProjectsSheet()

@@ -102,7 +102,7 @@ Model, effort and permission mode change mid-session. Fork a session, rename it,
 </tr>
 </table>
 
-**Orchestrator** (<kbd>⇧⌘N</kbd>): talk to one lead agent that splits the goal and runs worker agents for you, each a normal session in its own git worktree. You approve every batch, see their questions in one chat, and review and merge their work.
+**Orchestrator** (<kbd>⇧⌘N</kbd>): talk to one lead agent that splits the goal and runs worker agents for you, each a normal session in its own git worktree. You approve every batch, see their questions in one chat, and review and merge their work. Pitwall runs your tests on each result itself, hands finished work from one worker to the next, races several attempts at one job for you to compare, spots merge conflicts while workers are still typing, and draws it all as a live map.
 
 **Parallel work:** start a session in its own **git worktree** so it can't collide with another session in the same project, watch **dynamic workflows** (phases and agents) in their own panel, and stop any subagent from the Agent view. **While Claude works**, ask a quick side question with `/btw` (answered on the side, without interrupting it), watch and stop its background commands in the **Tasks** bar (<kbd>⌘B</kbd> moves a running command to the background), and run `!` shell commands with live output and a Stop button. **Built-in viewer:** click any file name in a reply to read it in Pitwall: Markdown rendered, code with line numbers, JSON pretty-printed, images, PDFs, and Office files, audio and video through Quick Look. <kbd>⇧⌘O</kbd> views any file.
 

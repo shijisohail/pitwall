@@ -107,6 +107,93 @@ import Foundation
         d.removePersistentDomain(forName: name)
     }
 
+    // MARK: Checks, relays, races
+
+    @Test func parsingChainsAndRaces() {
+        func spec(_ i: [String: Any], working: Int = 0) -> [WorkerSpec]? { try? Crew.parse(i, taken: ["old"], working: working).get() }
+        let chain = spec(["workers": [["name": "api", "task": "t", "check": " npm test "], ["name": "tests", "task": "t", "after": ["API", "old"]]]])
+        #expect(chain?.map(\.check) == ["npm test", nil]); #expect(chain?.last?.after == ["api", "old"])
+        #expect(spec(["workers": [["name": "b", "task": "t", "after": ["c"]], ["name": "c", "task": "t"]]]) == nil)      // only earlier ones: no cycles
+        #expect(spec(["workers": [["name": "b", "task": "t", "after": ["b"]]]]) == nil)
+        #expect(spec(["workers": [["name": "b", "task": "t", "after": ["old"]]]], working: Crew.maxWorking) != nil)         // it only waits
+        let race = spec(["race": true, "workers": [["name": "x", "task": "t"], ["name": "y", "task": "t"]]])
+        #expect(race?.first?.race != nil); #expect(race?.first?.race == race?.last?.race)
+        #expect(spec(["race": true, "workers": [["name": "x", "task": "t"]]]) == nil)
+    }
+
+    @Test func aBlockedReportIsNotFinishedWork() {
+        #expect(Crew.isBlocked("Did half.\n**BLOCKED:** which database?")); #expect(!Crew.isBlocked("Nothing blocked: all good"))
+        let (_, lead, ws) = team(["api", "tests"])
+        ws[1].crew?.after = ["api"]; ws[1].crewTask = "t"
+        ws[0].messages = [ChatMessage(role: .assistant, blocks: [Block(kind: .text, text: "BLOCKED: which one?")])]
+        ws[0].crewTurnEnded(failed: false, stopped: false)
+        #expect(ws[0].crewOutcome == .blocked); #expect(!ws[1].crewStarting); #expect(lead.crewInbox.last?.summary == "api needs a decision")
+    }
+
+    @Test func aFailedCheckHoldsBackWhateverWaits() {
+        let (_, lead, ws) = team(["api", "tests"])
+        ws[1].crew?.after = ["api"]; ws[1].crewTask = "t"
+        ws[0].crewOutcome = .done; ws[0].crewCheckTries = Crew.maxCheckRetries
+        ws[0].crewCheckEnded("npm test", output: "boom", status: 1, stopped: false)
+        #expect(!ws[1].crewStarting); #expect(lead.crewInbox.last?.text.contains("boom") == true); #expect(!ws[0].crewReady)
+    }
+
+    @Test func onlyTheLastRacerWakesTheLead() {
+        let (_, lead, ws) = team(["x", "y"])
+        for w in ws { w.crew?.race = "r" }
+        ws[1].isRunning = true
+        ws[0].crewTurnEnded(failed: false, stopped: false)
+        #expect(lead.crewInbox.last?.wakes == false)
+        ws[1].isRunning = false; ws[1].crewTurnEnded(failed: false, stopped: false)
+        #expect(lead.crewInbox.last?.wakes == true)
+    }
+
+    @Test func aWaitingWorkerKeepsMessagesAndCanBeCancelled() {
+        let (s, lead, ws) = team(["api", "tests"])
+        ws[1].crew?.after = ["api"]; ws[1].crewTask = "t"
+        #expect(ws[1].send("also this")); #expect(ws[1].queue.count == 1); #expect(!ws[1].isRunning)
+        s.cancelWaiting(ws[1], byUser: true)
+        #expect(s.workers(of: lead).count == 1); #expect(lead.crewInbox.last?.wakes == false)
+    }
+
+    @Test func theMapPutsWorkersBelowWhatTheyWaitFor() {
+        let d = CrewMapLayout.depths([("api", []), ("ui", []), ("tests", ["api", "ui"]), ("docs", ["tests"])])
+        #expect(d == ["api": 0, "ui": 0, "tests": 1, "docs": 2])
+        #expect(CrewMapLayout.depths([("a", ["b"]), ("b", ["a"])]).count == 2)       // a damaged save must not hang it
+        let m = CrewMapLayout.place([("api", []), ("tests", ["api"])], minWidth: 500)
+        #expect(m.nodes["api"]!.y < m.nodes["tests"]!.y); #expect(m.lead.y < m.nodes["api"]!.y)
+    }
+
+    @Test func theRadarFindsUncommittedConflictsWithoutTouchingTheFolders() async {
+        await withTempDirAsync { dir in
+            let r = repo(dir), second = dir.appendingPathComponent("w2").path
+            _ = Worktrees.git(["worktree", "add", "-q", "-b", "worktree-w2", second], in: r.main)
+            put("left\n", r.worker + "/a.txt"); put("new\n", r.worker + "/n.txt"); put("right\n", second + "/a.txt")
+            let before = Worktrees.git(["status", "--porcelain"], in: r.worker).output
+            let a = await CrewRadar.snapshot(of: r.worker, against: r.main), b = await CrewRadar.snapshot(of: second, against: r.main)
+            #expect(a?.files.sorted() == ["a.txt", "n.txt"]); #expect(a?.added == 2 && a?.removed == 1)
+            #expect(await CrewRadar.snapshot(of: r.worker, against: r.main) == a)
+            #expect(Worktrees.git(["status", "--porcelain"], in: r.worker).output == before)
+            #expect(Worktrees.git(["rev-list", "--count", "main..worktree-w"], in: r.main).output == "0")
+            #expect(Worktrees.git(["merge-tree", "--write-tree", a!.commit, b!.commit], in: r.main).status == 1)
+        }
+    }
+
+    @Test func aRelayStartsWithEveryonesWork() async {
+        await withTempDirAsync { dir in
+            let r = repo(dir), second = dir.appendingPathComponent("w2").path, third = dir.appendingPathComponent("w3").path
+            for (n, p) in [("worktree-w2", second), ("worktree-w3", third)] { _ = Worktrees.git(["worktree", "add", "-q", "-b", n, p], in: r.main) }
+            put("one\n", r.worker + "/one.txt"); put("x\n", r.worker + "/a.txt"); put("two\n", second + "/two.txt"); put("y\n", third + "/a.txt")
+            guard case .success(let out) = await CrewMerge.relay(from: [("w", r.worker), ("w2", second), ("w3", third)], name: "crew-t", leadFolder: r.main) else {
+                Issue.record("relay failed"); return
+            }
+            #expect(out.included == ["w", "w2"]); #expect(out.conflicting == ["worktree-w3"])
+            #expect(FileManager.default.fileExists(atPath: out.path + "/one.txt")); #expect(FileManager.default.fileExists(atPath: out.path + "/two.txt"))
+            #expect(Worktrees.name(inPath: out.path) == "crew-t"); #expect(Worktrees.git(["status", "--porcelain"], in: out.path).output.isEmpty)
+            #expect(Worktrees.git(["rev-parse", "main"], in: r.main).output == Worktrees.git(["merge-base", "main", "worktree-w"], in: r.main).output)
+        }
+    }
+
     // MARK: Merge (real git)
 
     private func repo(_ dir: URL) -> (main: String, worker: String) {
@@ -175,6 +262,28 @@ extension RunnerIntegrationTests {
             lead.send("go on")
             #expect(await waitUntil { lead.crewInbox.isEmpty && lead.crewAutoTurns == 1 && !lead.isRunning })
             lead.teardown()
+        }
+    }
+
+    @Test func aFailingCheckSendsTheWorkerBackAndThenReports() async {
+        await withFakeClaude {
+            await withTempDirAsync { dir in
+                let s = makeStore()
+                let lead = Conversation(cwd: dir.path); lead.store = s; lead.crew = CrewRole(); s.conversations.append(lead)
+                lead.send("goal")
+                #expect(await waitUntil { !lead.isRunning && lead.messages.count >= 2 })
+                lead.crewSpawnsApproved = 1
+                // Fails the first time it runs, passes after that.
+                _ = await s.runCrewTool("spawn_workers", ["workers": [["name": "api", "task": "t", "check": "test -f ok || { touch ok; exit 3; }"],
+                                                                      ["name": "next", "task": "t2", "after": ["api"]]]], lead: lead)
+                let ws = s.workers(of: lead)
+                #expect(ws.count == 2 && ws[1].crewTask != nil)
+                #expect(await waitUntil(20) { ws[0].crewCheckPassed == true && ws[1].crewOutcome == .done })
+                #expect(ws[0].crewCheckTries == 1)
+                #expect(ws[0].messages.contains { $0.role == .user && ($0.blocks.first?.text.contains("exit status 3") ?? false) })
+                #expect(ws[1].messages.first?.blocks.first?.text.contains("Report from api") == true)
+                s.conversations.forEach { $0.teardown() }
+            }
         }
     }
 }

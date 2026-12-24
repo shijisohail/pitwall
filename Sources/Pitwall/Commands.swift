@@ -179,6 +179,15 @@ extension Conversation {
     /// `!command`: run it now, beside whatever Claude is doing, with output streaming in, a Stop button, and `cd` carrying
     /// over to the next one. The result is held back and sent to Claude as context with your next message.
     func runLocal(_ cmd: String) {
+        runCard(cmd, in: shellCwd ?? cwd, onFolder: { [weak self] d in self?.shellCwd = d }) { [weak self] text, _, _ in
+            self?.queuedLocal.append("$ \(cmd)\n" + String(text.suffix(3_000)))
+        }
+    }
+
+    /// Runs a shell command as a live card in this chat. Claude only learns of it if the caller says so.
+    @discardableResult
+    func runCard(_ cmd: String, in dir: String, onFolder: ((String) -> Void)? = nil,
+                 done: @escaping (_ output: String, _ status: Int32, _ stopped: Bool) -> Void) -> LiveShell {
         var block = Block(kind: .local, toolName: cmd)
         block.live = true
         let m = ChatMessage(role: .assistant, blocks: [block])
@@ -190,13 +199,14 @@ extension Conversation {
         shell.onFinish = { [weak self] text, status, newCwd, stopped in
             guard let self else { return }
             self.runningShells[mid] = nil
-            if let d = newCwd, FileManager.default.fileExists(atPath: d) { self.shellCwd = d }
+            if let d = newCwd, FileManager.default.fileExists(atPath: d) { onFolder?(d) }
             var shown = text.isEmpty ? (stopped ? "" : "(no output)") : text
             if stopped { shown += (shown.isEmpty ? "" : "\n") + "[stopped]" }
             self.setLocalOutput(mid, shown, live: false, failed: status != 0)
-            self.queuedLocal.append("$ \(cmd)\n" + String(text.suffix(3_000)))
+            done(text, status, stopped)
         }
-        shell.start(cmd, cwd: shellCwd ?? cwd)
+        shell.start(cmd, cwd: dir)
+        return shell
     }
 
     private func setLocalOutput(_ messageID: String, _ text: String, live: Bool, failed: Bool) {

@@ -20,12 +20,14 @@ struct RecentProject: Identifiable {
 }
 
 enum SheetKind: Identifiable, Hashable {
-    case switcher, commands, mcp, memory, diff, workerDiff(String), status, stats, projects, config(String), viewer(String), routines, palette, shortcuts
+    case switcher, commands, mcp, memory, diff, workerDiff(String), crewMap(String), race(String), status, stats, projects, config(String), viewer(String), routines, palette, shortcuts
     var id: String {
         switch self {
         case .config(let t): "config-\(t)"
         case .viewer(let p): "viewer-\(p)"
         case .workerDiff(let id): "worker-diff-\(id)"
+        case .crewMap(let id): "crew-map-\(id)"
+        case .race(let id): "race-\(id)"
         default: "\(self)"
         }
     }
@@ -311,7 +313,7 @@ final class Store {
     func closeTab(_ id: String) {
         guard let i = tabs.firstIndex(of: id) else { return }
         tabs.remove(at: i)
-        if let c = conversations.first(where: { $0.id == id }), c.historyPath == nil, c.messages.isEmpty, c.sessionID == nil {
+        if let c = conversations.first(where: { $0.id == id }), c.historyPath == nil, c.messages.isEmpty, c.sessionID == nil, c.crewTask == nil, !c.crewStarting {
             c.teardown(); conversations.removeAll { $0.id == id }      // an untouched blank session isn't worth keeping
         }
         if selection == id {
